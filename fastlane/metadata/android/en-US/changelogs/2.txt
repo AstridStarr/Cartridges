@@ -1,0 +1,7 @@
+v0.1.1
+
+- Material 3 bottom navigation (Home, Search, Library) with Settings in the top bar
+- Home discovery carousels (Trending, Top Rated, Most Anticipated) with pull-to-refresh
+- IGDB metadata via Default Proxy or encrypted BYOK Direct IGDB, plus ProtonDB Linux compatibility badges
+- Trailers, screenshots, IGDB Time to Beat estimates, personal completion hours, and auto-saved notes
+- Clickable Related Games and Similar Games, search sorting, and opt-in NSFW filter

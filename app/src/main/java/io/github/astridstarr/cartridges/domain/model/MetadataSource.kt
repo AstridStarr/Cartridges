@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package io.github.astridstarr.cartridges.domain.model
+
+enum class MetadataSource(val displayName: String) {
+    DEFAULT_PROXY("Default Proxy"),
+    BYOK_IGDB("BYOK IGDB")
+}

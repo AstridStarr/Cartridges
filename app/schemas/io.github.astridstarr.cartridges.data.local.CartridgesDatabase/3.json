@@ -1,0 +1,188 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "1484ff5b6e230c88b5eb8d8c5af98fc0",
+    "entities": [
+      {
+        "tableName": "games",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `igdbId` INTEGER, `steamAppId` INTEGER, `summary` TEXT, `coverUrl` TEXT, `screenshotUrls` TEXT NOT NULL, `releaseYear` INTEGER, `releaseDateEpochSec` INTEGER, `genres` TEXT NOT NULL, `platforms` TEXT NOT NULL, `developers` TEXT NOT NULL, `publishers` TEXT NOT NULL, `igdbRating` REAL, `protonDbTier` TEXT, `protonDbUpdatedAt` INTEGER, `userStatus` TEXT NOT NULL, `userRating` REAL, `userNotes` TEXT, `isPinned` INTEGER NOT NULL, `timeToBeat` TEXT, `relatedGames` TEXT NOT NULL, `similarGames` TEXT NOT NULL, `userCompletionHours` REAL, `addedAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "igdbId",
+            "columnName": "igdbId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "steamAppId",
+            "columnName": "steamAppId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "summary",
+            "columnName": "summary",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "coverUrl",
+            "columnName": "coverUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "screenshotUrls",
+            "columnName": "screenshotUrls",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "releaseYear",
+            "columnName": "releaseYear",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "releaseDateEpochSec",
+            "columnName": "releaseDateEpochSec",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "genres",
+            "columnName": "genres",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "platforms",
+            "columnName": "platforms",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "developers",
+            "columnName": "developers",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "publishers",
+            "columnName": "publishers",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "igdbRating",
+            "columnName": "igdbRating",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "protonDbTier",
+            "columnName": "protonDbTier",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "protonDbUpdatedAt",
+            "columnName": "protonDbUpdatedAt",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "userStatus",
+            "columnName": "userStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "userRating",
+            "columnName": "userRating",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "userNotes",
+            "columnName": "userNotes",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isPinned",
+            "columnName": "isPinned",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timeToBeat",
+            "columnName": "timeToBeat",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "relatedGames",
+            "columnName": "relatedGames",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "similarGames",
+            "columnName": "similarGames",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "userCompletionHours",
+            "columnName": "userCompletionHours",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "addedAt",
+            "columnName": "addedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_games_steamAppId",
+            "unique": false,
+            "columnNames": [
+              "steamAppId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_games_steamAppId` ON `${TABLE_NAME}` (`steamAppId`)"
+          },
+          {
+            "name": "index_games_userStatus",
+            "unique": false,
+            "columnNames": [
+              "userStatus"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_games_userStatus` ON `${TABLE_NAME}` (`userStatus`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1484ff5b6e230c88b5eb8d8c5af98fc0')"
+    ]
+  }
+}

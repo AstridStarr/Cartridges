@@ -1,0 +1,34 @@
+{
+  "results": [
+    {
+      "id": 119133,
+      "name": "Elden Ring",
+      "summary": "A fantasy action-RPG adventure set within a world created by Hidetaka Miyazaki and George R. R. Martin.",
+      "cover_image_id": "co4jni",
+      "release_date": "2022-02-25",
+      "first_release_date": 1645747200,
+      "genres": [
+        "Role-playing (RPG)",
+        { "id": 31, "name": "Adventure" }
+      ],
+      "platforms": [
+        "PC (Microsoft Windows)",
+        "PlayStation 5",
+        "Xbox Series X|S"
+      ],
+      "rating": 94.5,
+      "aggregated_rating": 95.0,
+      "steam_app_id": 1245620
+    },
+    {
+      "id": 1020,
+      "name": "Dark Souls III",
+      "cover": { "image_id": "co1f3q" },
+      "first_release_date": 1459987200,
+      "steam_app_id": "374320"
+    }
+  ],
+  "total": 2,
+  "limit": 20,
+  "offset": 0
+}

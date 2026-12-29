@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package io.github.astridstarr.cartridges.data.remote
+
+import io.github.astridstarr.cartridges.data.preferences.AppPreferences
+import io.github.astridstarr.cartridges.data.preferences.AppSettings
+import io.github.astridstarr.cartridges.domain.model.Game
+import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
+import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.MetadataSource
+import io.github.astridstarr.cartridges.domain.model.SearchSort
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Result of a metadata search, including which IGDB provider produced it.
+ */
+data class MetadataSearchResult(
+    val games: List<Game>,
+    val source: MetadataSource
+)
+
+/**
+ * Result of a metadata detail lookup with provider attribution.
+ */
+data class MetadataGameResult(
+    val game: Game,
+    val source: MetadataSource
+)
+
+/**
+ * A single provider failure recorded while routing a metadata request.
+ */
+data class MetadataAttemptFailure(
+    val source: MetadataSource,
+    val message: String,
+    val cause: Throwable? = null
+)
+
+/**
+ * Thrown when the configured metadata provider fails or is misconfigured.
+ */
+class MetadataOrchestratorException(
+    val failures: List<MetadataAttemptFailure>
+) : IOException(
+    "Metadata request failed: " + failures.joinToString("; ") {
+        "${it.source.displayName}: ${it.message}"
+    },
+    failures.lastOrNull()?.cause
+)
+
+/**
+ * Coordinates the two IGDB metadata providers according to [MetadataProviderMode]:
+ *
+ * - [MetadataProviderMode.DEFAULT_PROXY]: Cloudflare Worker IGDB proxy ([ProxyIgdbClient])
+ * - [MetadataProviderMode.BYOK_IGDB]: Direct Twitch OAuth2 + IGDB v4 ([DirectIgdbClient])
+ */
+class MetadataOrchestrator(
+    private val preferences: AppPreferences? = null,
+    private val defaultProxyClient: ProxyIgdbClient = ProxyIgdbClient(),
+    private val directIgdbClientFactory: (
+        clientId: String,
+        clientSecret: String,
+        tokenCache: TwitchTokenCache
+    ) -> DirectIgdbClient = { clientId, clientSecret, tokenCache ->
+        DirectIgdbClient(
+            clientId = clientId,
+            clientSecret = clientSecret,
+            tokenCache = tokenCache
+        )
+    },
+    private val tokenCache: TwitchTokenCache = preferences ?: InMemoryTwitchTokenCache(),
+    private val settingsProvider: suspend () -> AppSettings = {
+        preferences?.getSettings() ?: AppSettings()
+    }
+) {
+    @Volatile
+    private var cachedDirectIgdb: Triple<String, String, DirectIgdbClient>? = null
+
+    /** Evicts any cached BYOK IGDB client and its held credentials from memory. */
+    fun clearCachedClients() {
+        cachedDirectIgdb = null
+    }
+
+    suspend fun search(
+        query: String,
+        limit: Int = DEFAULT_SEARCH_LIMIT,
+        offset: Int = DEFAULT_SEARCH_OFFSET,
+        sort: SearchSort = SearchSort.RELEVANT
+    ): MetadataSearchResult {
+        require(limit >= 1) { "limit must be at least 1" }
+        require(offset >= 0) { "offset must not be negative" }
+
+        val settings = settingsProvider()
+        if (query.isBlank()) {
+            return MetadataSearchResult(
+                games = emptyList(),
+                source = primarySource(settings.providerMode)
+            )
+        }
+
+        return when (settings.providerMode) {
+            MetadataProviderMode.DEFAULT_PROXY -> execute(MetadataSource.DEFAULT_PROXY) {
+                defaultProxyClient.search(query, limit, offset, sort, settings.showNsfw)
+                    .results
+                    .map { it.toGame() }
+            }.let { MetadataSearchResult(games = it, source = MetadataSource.DEFAULT_PROXY) }
+
+            MetadataProviderMode.BYOK_IGDB -> {
+                val client = requireDirectIgdbClient(settings)
+                execute(MetadataSource.BYOK_IGDB) {
+                    client.searchGames(query, limit, offset, sort, settings.showNsfw)
+                }.let { MetadataSearchResult(games = it, source = MetadataSource.BYOK_IGDB) }
+            }
+        }
+    }
+
+    suspend fun fetchHomeDiscovery(limit: Int = DEFAULT_HOME_LIMIT): HomeDiscoveryFeed {
+        val settings = settingsProvider()
+        return when (settings.providerMode) {
+            MetadataProviderMode.DEFAULT_PROXY -> execute(MetadataSource.DEFAULT_PROXY) {
+                defaultProxyClient.fetchHomeDiscovery(limit, settings.showNsfw)
+            }
+
+            MetadataProviderMode.BYOK_IGDB -> {
+                val client = requireDirectIgdbClient(settings)
+                execute(MetadataSource.BYOK_IGDB) {
+                    client.fetchHomeDiscovery(limit, settings.showNsfw)
+                }
+            }
+        }
+    }
+
+    /**
+     * Fetches full game details by IGDB id. Returns null when the provider
+     * reports the game as not found; throws [MetadataOrchestratorException] on errors.
+     */
+    suspend fun getGame(igdbId: Long): MetadataGameResult? {
+        require(igdbId > 0L) { "IGDB game id must be positive" }
+
+        val settings = settingsProvider()
+        return when (settings.providerMode) {
+            MetadataProviderMode.DEFAULT_PROXY -> execute(MetadataSource.DEFAULT_PROXY) {
+                defaultProxyClient.getGame(igdbId, settings.showNsfw)?.toGame()
+            }?.let { MetadataGameResult(game = it, source = MetadataSource.DEFAULT_PROXY) }
+
+            MetadataProviderMode.BYOK_IGDB -> {
+                val client = requireDirectIgdbClient(settings)
+                execute(MetadataSource.BYOK_IGDB) {
+                    client.getGame(igdbId, settings.showNsfw)?.toGame()
+                }?.let { MetadataGameResult(game = it, source = MetadataSource.BYOK_IGDB) }
+            }
+        }
+    }
+
+    suspend fun getGame(game: Game): MetadataGameResult? {
+        val igdbId = game.igdbId ?: Game.parseIgdbId(game.id)
+            ?: throw IllegalArgumentException("Game has no IGDB identifier")
+        return getGame(igdbId)
+    }
+
+    private fun requireDirectIgdbClient(settings: AppSettings): DirectIgdbClient {
+        if (!settings.hasByokCredentials) {
+            throw MetadataOrchestratorException(
+                listOf(
+                    MetadataAttemptFailure(
+                        source = MetadataSource.BYOK_IGDB,
+                        message = MISSING_BYOK_MESSAGE
+                    )
+                )
+            )
+        }
+        val clientId = settings.byokTwitchClientId.trim()
+        val clientSecret = settings.byokTwitchClientSecret.trim()
+        val cached = cachedDirectIgdb
+        if (cached != null && cached.first == clientId && cached.second == clientSecret) {
+            return cached.third
+        }
+        val created = directIgdbClientFactory(clientId, clientSecret, tokenCache)
+        cachedDirectIgdb = Triple(clientId, clientSecret, created)
+        return created
+    }
+
+    private fun primarySource(mode: MetadataProviderMode): MetadataSource =
+        when (mode) {
+            MetadataProviderMode.DEFAULT_PROXY -> MetadataSource.DEFAULT_PROXY
+            MetadataProviderMode.BYOK_IGDB -> MetadataSource.BYOK_IGDB
+        }
+
+    private suspend fun <T> execute(
+        source: MetadataSource,
+        block: suspend () -> T
+    ): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val message = e.message?.trim()?.takeIf { it.isNotEmpty() }
+            ?: e.javaClass.simpleName
+        throw MetadataOrchestratorException(
+            listOf(MetadataAttemptFailure(source = source, message = message, cause = e))
+        )
+    }
+
+    companion object {
+        const val DEFAULT_SEARCH_LIMIT = ProxyIgdbClient.DEFAULT_LIMIT
+        const val DEFAULT_SEARCH_OFFSET = ProxyIgdbClient.DEFAULT_OFFSET
+        const val DEFAULT_HOME_LIMIT = ProxyIgdbClient.DEFAULT_HOME_LIMIT
+        private const val MISSING_BYOK_MESSAGE =
+            "Twitch Client ID and Client Secret are required for Direct IGDB (BYOK)"
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strict allowlist: only the Room library database is backed up.
+  DataStore preferences (datastore/cartridges_settings.preferences_pb), which may
+  contain BYOK Twitch/IGDB credentials and OAuth tokens, are intentionally excluded.
+  SQLite shared-memory (-shm) files are also excluded as transient lock state.
+-->
+<full-backup-content>
+    <include domain="database" path="." />
+    <exclude domain="database" path="cartridges.db-shm" />
+</full-backup-content>

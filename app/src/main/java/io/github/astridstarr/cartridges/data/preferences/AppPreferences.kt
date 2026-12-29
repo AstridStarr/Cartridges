@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package io.github.astridstarr.cartridges.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import io.github.astridstarr.cartridges.data.remote.TwitchAccessToken
+import io.github.astridstarr.cartridges.data.remote.TwitchTokenCache
+import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import java.io.IOException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+data class AppSettings(
+    val providerMode: MetadataProviderMode = MetadataProviderMode.DEFAULT_PROXY,
+    val byokTwitchClientId: String = "",
+    val byokTwitchClientSecret: String = "",
+    val showNsfw: Boolean = false
+) {
+    val hasByokCredentials: Boolean
+        get() = byokTwitchClientId.isNotBlank() && byokTwitchClientSecret.isNotBlank()
+
+    override fun toString(): String =
+        "AppSettings(providerMode=$providerMode, byokTwitchClientId=${if (byokTwitchClientId.isBlank()) "" else "REDACTED"}, " +
+            "byokTwitchClientSecret=${if (byokTwitchClientSecret.isBlank()) "" else "REDACTED"}, showNsfw=$showNsfw)"
+}
+
+/**
+ * DataStore-backed settings for the two IGDB provider modes
+ * ([MetadataProviderMode.DEFAULT_PROXY] and [MetadataProviderMode.BYOK_IGDB]),
+ * optional Twitch/IGDB BYOK credentials, and the cached OAuth token.
+ *
+ * Sensitive values (`byok_twitch_client_secret` and `twitch_access_token`) are
+ * encrypted at rest through [secretCipher] (AndroidKeyStore AES-256-GCM on
+ * device).
+ */
+class AppPreferences(
+    private val dataStore: DataStore<Preferences>,
+    private val secretCipher: SecretCipher = NoOpSecretCipher
+) : TwitchTokenCache {
+    constructor(context: Context) : this(
+        dataStore = context.applicationContext.settingsDataStore,
+        secretCipher = AndroidKeyStoreSecretCipher()
+    )
+
+    val settings: Flow<AppSettings> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map(::toSettings)
+
+    val providerMode: Flow<MetadataProviderMode> =
+        settings.map { it.providerMode }
+
+    val byokTwitchClientId: Flow<String> =
+        settings.map { it.byokTwitchClientId }
+
+    val byokTwitchClientSecret: Flow<String> =
+        settings.map { it.byokTwitchClientSecret }
+
+    val showNsfw: Flow<Boolean> =
+        settings.map { it.showNsfw }
+
+    suspend fun getSettings(): AppSettings = settings.first()
+
+    suspend fun setProviderMode(mode: MetadataProviderMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PROVIDER_MODE] = mode.name
+        }
+    }
+
+    suspend fun setShowNsfw(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_SHOW_NSFW] = enabled
+        }
+    }
+
+    suspend fun saveByokCredentials(clientId: String, clientSecret: String) {
+        val normalizedId = clientId.trim()
+        val normalizedSecret = clientSecret.trim()
+        val encryptedSecret = if (normalizedSecret.isEmpty()) {
+            null
+        } else {
+            secretCipher.encrypt(normalizedSecret)
+        }
+        dataStore.edit { prefs ->
+            if (normalizedId.isEmpty()) {
+                prefs.remove(KEY_BYOK_CLIENT_ID)
+            } else {
+                prefs[KEY_BYOK_CLIENT_ID] = normalizedId
+            }
+            if (encryptedSecret == null) {
+                prefs.remove(KEY_BYOK_CLIENT_SECRET)
+            } else {
+                prefs[KEY_BYOK_CLIENT_SECRET] = encryptedSecret
+            }
+            prefs.remove(KEY_TWITCH_ACCESS_TOKEN)
+            prefs.remove(KEY_TWITCH_TOKEN_EXPIRES_AT)
+        }
+    }
+
+    suspend fun clearByokCredentials() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_BYOK_CLIENT_ID)
+            prefs.remove(KEY_BYOK_CLIENT_SECRET)
+            prefs.remove(KEY_TWITCH_ACCESS_TOKEN)
+            prefs.remove(KEY_TWITCH_TOKEN_EXPIRES_AT)
+        }
+    }
+
+    override suspend fun getToken(): TwitchAccessToken? {
+        val prefs = dataStore.data
+            .catch { exception ->
+                if (exception is IOException) {
+                    emit(emptyPreferences())
+                } else {
+                    throw exception
+                }
+            }
+            .first()
+        val rawToken = prefs[KEY_TWITCH_ACCESS_TOKEN] ?: return null
+        val token = secretCipher.decrypt(rawToken)?.trim().orEmpty()
+        val expiresAt = prefs[KEY_TWITCH_TOKEN_EXPIRES_AT] ?: return null
+        if (token.isEmpty()) return null
+        return TwitchAccessToken(
+            accessToken = token,
+            expiresAtEpochSeconds = expiresAt
+        )
+    }
+
+    override suspend fun saveToken(token: TwitchAccessToken) {
+        val normalizedToken = token.accessToken.trim()
+        if (normalizedToken.isEmpty()) {
+            clearToken()
+            return
+        }
+        val encryptedToken = secretCipher.encrypt(normalizedToken)
+        dataStore.edit { prefs ->
+            prefs[KEY_TWITCH_ACCESS_TOKEN] = encryptedToken
+            prefs[KEY_TWITCH_TOKEN_EXPIRES_AT] = token.expiresAtEpochSeconds
+        }
+    }
+
+    override suspend fun clearToken() {
+        dataStore.edit { prefs ->
+            prefs.remove(KEY_TWITCH_ACCESS_TOKEN)
+            prefs.remove(KEY_TWITCH_TOKEN_EXPIRES_AT)
+        }
+    }
+
+    private fun toSettings(prefs: Preferences): AppSettings {
+        val rawSecret = prefs[KEY_BYOK_CLIENT_SECRET]
+        val decryptedSecret = if (rawSecret.isNullOrBlank()) {
+            ""
+        } else {
+            secretCipher.decrypt(rawSecret)?.trim().orEmpty()
+        }
+        return AppSettings(
+            providerMode = parseProviderMode(prefs[KEY_PROVIDER_MODE]),
+            byokTwitchClientId = prefs[KEY_BYOK_CLIENT_ID]?.trim().orEmpty(),
+            byokTwitchClientSecret = decryptedSecret,
+            showNsfw = prefs[KEY_SHOW_NSFW] ?: false
+        )
+    }
+
+    /**
+     * Only the current `DEFAULT_PROXY` and `BYOK_IGDB` values are honored.
+     * Legacy stored values (`AUTO`, `CUSTOM_PROXY`, `DIRECT_IGDB`,
+     * `STEAM_ONLY`) and invalid values migrate safely to `DEFAULT_PROXY`.
+     */
+    private fun parseProviderMode(raw: String?): MetadataProviderMode {
+        val normalized = raw?.trim()?.uppercase() ?: return MetadataProviderMode.DEFAULT_PROXY
+        return when (normalized) {
+            MetadataProviderMode.DEFAULT_PROXY.name -> MetadataProviderMode.DEFAULT_PROXY
+            MetadataProviderMode.BYOK_IGDB.name -> MetadataProviderMode.BYOK_IGDB
+            else -> MetadataProviderMode.DEFAULT_PROXY
+        }
+    }
+
+    companion object {
+        const val DATA_STORE_NAME = "cartridges_settings"
+
+        private val KEY_PROVIDER_MODE = stringPreferencesKey("provider_mode")
+        private val KEY_BYOK_CLIENT_ID = stringPreferencesKey("byok_twitch_client_id")
+        private val KEY_BYOK_CLIENT_SECRET = stringPreferencesKey("byok_twitch_client_secret")
+        private val KEY_TWITCH_ACCESS_TOKEN = stringPreferencesKey("twitch_access_token")
+        private val KEY_TWITCH_TOKEN_EXPIRES_AT = longPreferencesKey("twitch_token_expires_at")
+        private val KEY_SHOW_NSFW = booleanPreferencesKey("show_nsfw")
+    }
+}
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = AppPreferences.DATA_STORE_NAME
+)

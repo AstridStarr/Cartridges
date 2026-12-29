@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package io.github.astridstarr.cartridges.ui.navigation
+
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VideogameAsset
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VideogameAsset
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import io.github.astridstarr.cartridges.R
+import io.github.astridstarr.cartridges.di.AppContainer
+import io.github.astridstarr.cartridges.ui.detail.GameDetailRoute
+import io.github.astridstarr.cartridges.ui.home.HomeRoute
+import io.github.astridstarr.cartridges.ui.library.LibraryRoute
+import io.github.astridstarr.cartridges.ui.search.SearchRoute
+import io.github.astridstarr.cartridges.ui.settings.SettingsRoute
+import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
+import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
+
+/**
+ * Top-level navigation destinations for Cartridges.
+ */
+sealed class CartridgesDestination(val route: String) {
+    data object Main : CartridgesDestination("main")
+    data object Settings : CartridgesDestination("settings")
+    data object GameDetail : CartridgesDestination("game/{gameId}") {
+        fun createRoute(gameId: String): String = "game/${Uri.encode(gameId)}"
+        const val ARG_GAME_ID = "gameId"
+    }
+}
+
+private enum class RootTab(
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+) {
+    HOME(R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
+    SEARCH(R.string.nav_search, Icons.Filled.Search, Icons.Outlined.Search),
+    LIBRARY(R.string.nav_library, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset)
+}
+
+private const val ENTER_MS = 280
+private const val EXIT_MS = 220
+private const val PREDICTIVE_MS = 280
+private const val TAB_EXIT_FADE_MS = 90
+private const val TAB_ENTER_FADE_MS = 200
+private const val TAB_SLIDE_MS = 260
+
+/**
+ * Main navigation host for Cartridges using Material 3 Shared Axis Z
+ * (smooth scale + fade) transitions with explicit seekable predictive-back
+ * transitions for Android 13–15, plus Material 3 fade-through tab switching
+ * inside the root bottom-navigation shell.
+ */
+@Composable
+fun CartridgesApp(
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+    navController: NavHostController = rememberNavController()
+) {
+    val openGameDetail = remember(navController) {
+        { gameId: String ->
+            navController.navigate(CartridgesDestination.GameDetail.createRoute(gameId))
+        }
+    }
+    val openSettings = remember(navController) {
+        {
+            navController.navigate(CartridgesDestination.Settings.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+    val onBack = remember(navController) {
+        {
+            navController.popBackStack()
+            Unit
+        }
+    }
+    val onSettingsSaved = remember(container) {
+        {
+            container.metadataOrchestrator.clearCachedClients()
+            container.libraryRepository.clearCaches()
+        }
+    }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        NavHost(
+            navController = navController,
+            startDestination = CartridgesDestination.Main.route,
+            modifier = Modifier.fillMaxSize(),
+            enterTransition = {
+                fadeIn(
+                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing)
+                ) + scaleIn(
+                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing),
+                    initialScale = 0.94f
+                )
+            },
+            exitTransition = {
+                fadeOut(
+                    animationSpec = tween(160, easing = EmphasizedAccelerateEasing)
+                ) + scaleOut(
+                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing),
+                    targetScale = 1.04f
+                )
+            },
+            popEnterTransition = {
+                fadeIn(
+                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing)
+                ) + scaleIn(
+                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing),
+                    initialScale = 0.96f
+                )
+            },
+            popExitTransition = {
+                fadeOut(
+                    animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerateEasing)
+                ) + scaleOut(
+                    animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerateEasing),
+                    targetScale = 0.90f
+                )
+            },
+            predictivePopEnterTransition = {
+                fadeIn(
+                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing)
+                ) + scaleIn(
+                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing),
+                    initialScale = 0.95f
+                )
+            },
+            predictivePopExitTransition = { swipeEdge ->
+                val pivotX = if (swipeEdge == 0) 0.72f else 0.28f
+                fadeOut(
+                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing)
+                ) + scaleOut(
+                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing),
+                    targetScale = 0.86f,
+                    transformOrigin = TransformOrigin(pivotX, 0.5f)
+                )
+            }
+        ) {
+            composable(route = CartridgesDestination.Main.route) {
+                MainTabShell(
+                    container = container,
+                    onOpenSettings = openSettings,
+                    onOpenGame = openGameDetail
+                )
+            }
+            composable(route = CartridgesDestination.Settings.route) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    SettingsRoute(
+                        preferences = container.preferences,
+                        backupManager = container.backupManager,
+                        backupFileStore = container.backupFileStore,
+                        onSettingsSaved = onSettingsSaved,
+                        onBack = onBack,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            composable(
+                route = CartridgesDestination.GameDetail.route,
+                arguments = listOf(
+                    navArgument(CartridgesDestination.GameDetail.ARG_GAME_ID) {
+                        type = NavType.StringType
+                    }
+                )
+            ) { backStackEntry ->
+                val gameId = backStackEntry.arguments
+                    ?.getString(CartridgesDestination.GameDetail.ARG_GAME_ID)
+                    .orEmpty()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    GameDetailRoute(
+                        repository = container.libraryRepository,
+                        gameId = gameId,
+                        onBack = onBack,
+                        onOpenGame = openGameDetail,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainTabShell(
+    container: AppContainer,
+    onOpenSettings: () -> Unit,
+    onOpenGame: (String) -> Unit
+) {
+    var selectedTabName by rememberSaveable { mutableStateOf(RootTab.HOME.name) }
+    val selectedTab = RootTab.entries.firstOrNull { it.name == selectedTabName } ?: RootTab.HOME
+    val stateHolder = rememberSaveableStateHolder()
+
+    BackHandler(enabled = selectedTab != RootTab.HOME) {
+        selectedTabName = RootTab.HOME.name
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            NavigationBar {
+                RootTab.entries.forEach { tab ->
+                    val selected = tab == selectedTab
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = {
+                            if (!selected) {
+                                selectedTabName = tab.name
+                            }
+                        },
+                        icon = {
+                            AnimatedContent(
+                                targetState = selected,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(
+                                        initialScale = 0.86f,
+                                        animationSpec = tween(200, easing = EmphasizedDecelerateEasing)
+                                    )).togetherWith(fadeOut(tween(100)))
+                                },
+                                label = "nav_icon_transition"
+                            ) { isSelected ->
+                                Icon(
+                                    imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = stringResource(tab.labelRes)
+                                )
+                            }
+                        },
+                        label = { Text(stringResource(tab.labelRes)) }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        val bottomPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottomPadding)
+                .consumeWindowInsets(bottomPadding)
+        ) {
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    val enter = fadeIn(
+                        animationSpec = tween(
+                            durationMillis = TAB_ENTER_FADE_MS,
+                            delayMillis = TAB_EXIT_FADE_MS,
+                            easing = EmphasizedDecelerateEasing
+                        )
+                    ) + slideInHorizontally(
+                        animationSpec = tween(TAB_SLIDE_MS, easing = EmphasizedDecelerateEasing)
+                    ) { fullWidth -> (fullWidth * 0.04f * dir).toInt() }
+                    val exit = fadeOut(
+                        animationSpec = tween(
+                            durationMillis = TAB_EXIT_FADE_MS,
+                            easing = EmphasizedAccelerateEasing
+                        )
+                    ) + slideOutHorizontally(
+                        animationSpec = tween(TAB_SLIDE_MS, easing = EmphasizedAccelerateEasing)
+                    ) { fullWidth -> -(fullWidth * 0.04f * dir).toInt() }
+                    enter.togetherWith(exit)
+                },
+                label = "root_tab_transition"
+            ) { tab ->
+                stateHolder.SaveableStateProvider(key = tab.name) {
+                    when (tab) {
+                        RootTab.HOME -> HomeRoute(
+                            repository = container.libraryRepository,
+                            onOpenSettings = onOpenSettings,
+                            onOpenGame = onOpenGame,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        RootTab.SEARCH -> SearchRoute(
+                            repository = container.libraryRepository,
+                            onOpenSettings = onOpenSettings,
+                            onOpenGame = onOpenGame,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        RootTab.LIBRARY -> LibraryRoute(
+                            repository = container.libraryRepository,
+                            onOpenSettings = onOpenSettings,
+                            onOpenGame = onOpenGame,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

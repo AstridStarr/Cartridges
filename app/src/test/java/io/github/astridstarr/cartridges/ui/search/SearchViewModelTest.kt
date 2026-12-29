@@ -1,0 +1,618 @@
+package io.github.astridstarr.cartridges.ui.search
+
+import io.github.astridstarr.cartridges.data.local.GameDao
+import io.github.astridstarr.cartridges.data.local.GameEntity
+import io.github.astridstarr.cartridges.data.preferences.AppSettings
+import io.github.astridstarr.cartridges.data.remote.MetadataOrchestrator
+import io.github.astridstarr.cartridges.data.remote.MetadataSearchResult
+import io.github.astridstarr.cartridges.data.repository.LibraryRepository
+import io.github.astridstarr.cartridges.domain.model.Game
+import io.github.astridstarr.cartridges.domain.model.GameStatus
+import io.github.astridstarr.cartridges.domain.model.GameVideo
+import io.github.astridstarr.cartridges.domain.model.IgdbTimeToBeat
+import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
+import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
+import io.github.astridstarr.cartridges.domain.model.MetadataSource
+import io.github.astridstarr.cartridges.domain.model.SearchSort
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SearchViewModelTest {
+
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private class TestSetup(
+        searcher: suspend (String, Int, Int, SearchSort) -> MetadataSearchResult = { _, _, _, _ ->
+            MetadataSearchResult(
+                games = emptyList(),
+                source = MetadataSource.DEFAULT_PROXY
+            )
+        }
+    ) {
+        val dao = FakeGameDao()
+        val repository = LibraryRepository(
+            gameDao = dao,
+            metadataOrchestrator = MetadataOrchestrator(
+                settingsProvider = { AppSettings() }
+            ),
+            metadataSearcher = searcher
+        )
+
+        suspend fun seed(vararg games: Game) {
+            games.forEach { repository.saveGame(it) }
+        }
+    }
+
+    private fun game(
+        id: String = "igdb:1",
+        title: String = "Elden Ring",
+        steamAppId: Int? = null,
+        igdbId: Long? = 1L
+    ) = Game(
+        id = id,
+        title = title,
+        steamAppId = steamAppId,
+        igdbId = igdbId
+    )
+
+    private fun viewModel(setup: TestSetup) = SearchViewModel(setup.repository)
+
+    @Test
+    fun initialPromptShowsWhenQueryIsBlank() = runTest(mainDispatcherRule.testDispatcher) {
+        val viewModel = viewModel(TestSetup())
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertTrue(state.showInitialPrompt)
+        assertFalse(state.isSearching)
+        assertFalse(state.showNoResults)
+        assertTrue(state.results.isEmpty())
+        assertNull(state.source)
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun debounceCoalescesRapidQueriesIntoOneSearch() = runTest(mainDispatcherRule.testDispatcher) {
+        val calls = mutableListOf<String>()
+        val setup = TestSetup { query, _, _, _ ->
+            calls += query
+            MetadataSearchResult(
+                games = listOf(game(title = "Elden Ring")),
+                source = MetadataSource.DEFAULT_PROXY
+            )
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("e")
+        runCurrent()
+        advanceTimeBy(150)
+        viewModel.onQueryChange("el")
+        runCurrent()
+        advanceTimeBy(150)
+        viewModel.onQueryChange("elden")
+        runCurrent()
+        advanceTimeBy(SearchViewModel.DEFAULT_DEBOUNCE_MILLIS - 1)
+        runCurrent()
+
+        assertTrue(calls.isEmpty())
+        assertTrue(viewModel.uiState.value.isSearching)
+        assertTrue(viewModel.uiState.value.query == "elden")
+
+        advanceTimeBy(1)
+        runCurrent()
+
+        assertEquals(listOf("elden"), calls)
+        val state = viewModel.uiState.value
+        assertFalse(state.isSearching)
+        assertEquals(listOf("Elden Ring"), state.results.map { it.title })
+        assertEquals(MetadataSource.DEFAULT_PROXY, state.source)
+        assertEquals("Default Proxy", state.tierLabel)
+    }
+
+    @Test
+    fun searchShowsLoadingUntilProviderReturns() = runTest(mainDispatcherRule.testDispatcher) {
+        val gate = CompletableDeferred<MetadataSearchResult>()
+        val calls = mutableListOf<String>()
+        val setup = TestSetup { query, _, _, _ ->
+            calls += query
+            gate.await()
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("elden ring")
+        advanceTimeBy(SearchViewModel.DEFAULT_DEBOUNCE_MILLIS)
+        runCurrent()
+
+        assertEquals(listOf("elden ring"), calls)
+        assertTrue(viewModel.uiState.value.isSearching)
+        assertTrue(viewModel.uiState.value.results.isEmpty())
+
+        gate.complete(
+            MetadataSearchResult(
+                games = listOf(game(title = "Elden Ring")),
+                source = MetadataSource.DEFAULT_PROXY
+            )
+        )
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isSearching)
+        assertEquals(listOf("Elden Ring"), viewModel.uiState.value.results.map { it.title })
+    }
+
+    @Test
+    fun clearingQueryCancelsPendingSearch() = runTest(mainDispatcherRule.testDispatcher) {
+        val calls = mutableListOf<String>()
+        val setup = TestSetup { query, _, _, _ ->
+            calls += query
+            MetadataSearchResult(
+                games = listOf(game()),
+                source = MetadataSource.DEFAULT_PROXY
+            )
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("elden")
+        advanceTimeBy(100)
+        viewModel.onQueryChange("")
+        advanceUntilIdle()
+
+        assertTrue(calls.isEmpty())
+        val state = viewModel.uiState.value
+        assertEquals("", state.query)
+        assertFalse(state.isSearching)
+        assertTrue(state.results.isEmpty())
+        assertTrue(state.showInitialPrompt)
+    }
+
+    @Test
+    fun singleCharacterQueryDoesNotCallProvider() = runTest(mainDispatcherRule.testDispatcher) {
+        val calls = mutableListOf<String>()
+        val setup = TestSetup { query, _, _, _ ->
+            calls += query
+            MetadataSearchResult(emptyList(), MetadataSource.DEFAULT_PROXY)
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("e")
+        advanceUntilIdle()
+
+        assertTrue(calls.isEmpty())
+        val state = viewModel.uiState.value
+        assertTrue(state.showInitialPrompt)
+        assertFalse(state.isSearching)
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun blankQueryDoesNotCallProvider() = runTest(mainDispatcherRule.testDispatcher) {
+        val calls = mutableListOf<String>()
+        val setup = TestSetup { query, _, _, _ ->
+            calls += query
+            MetadataSearchResult(emptyList(), MetadataSource.DEFAULT_PROXY)
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("   ")
+        advanceUntilIdle()
+
+        assertTrue(calls.isEmpty())
+        assertTrue(viewModel.uiState.value.showInitialPrompt)
+        assertFalse(viewModel.uiState.value.isSearching)
+    }
+
+    @Test
+    fun defaultProxyAndByokSourcesUpdateTierIndicator() = runTest(mainDispatcherRule.testDispatcher) {
+        var nextResult = MetadataSearchResult(
+            games = listOf(game(title = "Hades")),
+            source = MetadataSource.DEFAULT_PROXY
+        )
+        val setup = TestSetup { _, _, _, _ -> nextResult }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("hades")
+        advanceUntilIdle()
+
+        val proxyState = viewModel.uiState.value
+        assertEquals(MetadataSource.DEFAULT_PROXY, proxyState.source)
+        assertEquals("Default Proxy", proxyState.tierLabel)
+
+        nextResult = MetadataSearchResult(
+            games = listOf(game(title = "Celeste")),
+            source = MetadataSource.BYOK_IGDB
+        )
+        viewModel.onQueryChange("celeste")
+        advanceUntilIdle()
+
+        val byokState = viewModel.uiState.value
+        assertEquals(MetadataSource.BYOK_IGDB, byokState.source)
+        assertEquals("BYOK IGDB", byokState.tierLabel)
+        assertEquals(listOf("Celeste"), byokState.results.map { it.title })
+    }
+
+    @Test
+    fun failedSearchShowsErrorAndRetryRecovers() = runTest(mainDispatcherRule.testDispatcher) {
+        var failing = true
+        val calls = mutableListOf<String>()
+        val setup = TestSetup { query, _, _, _ ->
+            calls += query
+            if (failing) throw IOException("Network down")
+            MetadataSearchResult(
+                games = listOf(game(title = "Elden Ring")),
+                source = MetadataSource.DEFAULT_PROXY
+            )
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("elden")
+        advanceUntilIdle()
+
+        val errorState = viewModel.uiState.value
+        assertFalse(errorState.isSearching)
+        assertTrue(errorState.results.isEmpty())
+        assertEquals("Network down", errorState.errorMessage)
+        assertNull(errorState.source)
+        assertFalse(errorState.showNoResults)
+        assertEquals(listOf("elden"), calls)
+
+        failing = false
+        viewModel.retry()
+        advanceUntilIdle()
+
+        val recovered = viewModel.uiState.value
+        assertNull(recovered.errorMessage)
+        assertFalse(recovered.isSearching)
+        assertEquals(listOf("Elden Ring"), recovered.results.map { it.title })
+        assertEquals(MetadataSource.DEFAULT_PROXY, recovered.source)
+        assertEquals(listOf("elden", "elden"), calls)
+    }
+
+    @Test
+    fun emptyResultsReportNoResultsForSearchedQuery() = runTest(mainDispatcherRule.testDispatcher) {
+        val setup = TestSetup { _, _, _, _ ->
+            MetadataSearchResult(emptyList(), MetadataSource.DEFAULT_PROXY)
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("nonexistent game")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isSearching)
+        assertTrue(state.showNoResults)
+        assertEquals("nonexistent game", state.lastSearchedQuery)
+        assertEquals(MetadataSource.DEFAULT_PROXY, state.source)
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun quickAddSavesGameAndMarksItSaved() = runTest(mainDispatcherRule.testDispatcher) {
+        val resultGame = game(
+            id = "steam:1245620",
+            title = "Elden Ring",
+            igdbId = null,
+            steamAppId = 1245620
+        )
+        val setup = TestSetup { _, _, _, _ ->
+            MetadataSearchResult(listOf(resultGame), MetadataSource.DEFAULT_PROXY)
+        }
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        viewModel.onQueryChange("elden")
+        advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.isSaved(resultGame.id))
+
+        viewModel.addToLibrary(resultGame)
+        advanceUntilIdle()
+
+        val saved = setup.repository.getGame(resultGame.id)
+        assertNotNull(saved)
+        assertEquals("Elden Ring", saved!!.title)
+        assertEquals(GameStatus.BACKLOG, saved.userStatus)
+        assertTrue(viewModel.uiState.value.isSaved(resultGame.id))
+        assertFalse(viewModel.uiState.value.isAdding(resultGame.id))
+        assertNotNull(viewModel.message.value)
+
+        viewModel.consumeMessage()
+        assertNull(viewModel.message.value)
+
+        // A second quick-add for an already-saved game is ignored.
+        viewModel.addToLibrary(resultGame)
+        advanceUntilIdle()
+        assertNull(viewModel.message.value)
+    }
+
+    @Test
+    fun savedIdsAreObservedFromLibrary() = runTest(mainDispatcherRule.testDispatcher) {
+        val setup = TestSetup()
+        setup.seed(
+            game(id = "steam:10", title = "Hades", igdbId = null, steamAppId = 10)
+        )
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isSaved("steam:10"))
+        assertFalse(viewModel.uiState.value.isSaved("steam:11"))
+    }
+
+    @Test
+    fun quickAddFailureShowsMessageAndClearsAddingState() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            val invalid = Game(id = "steam:99", title = " ")
+            viewModel.addToLibrary(invalid)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertFalse(state.isAdding(invalid.id))
+            assertFalse(state.isSaved(invalid.id))
+            assertNotNull(viewModel.message.value)
+            assertNull(setup.repository.getGame(invalid.id))
+        }
+
+    @Test
+    fun changingSortReQueriesImmediatelyWithSelectedSort() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val calls = mutableListOf<Pair<String, SearchSort>>()
+            val setup = TestSetup { query, _, _, sort ->
+                calls += query to sort
+                MetadataSearchResult(
+                    games = listOf(game(title = "Hollow Knight")),
+                    source = MetadataSource.DEFAULT_PROXY
+                )
+            }
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            viewModel.onQueryChange("hollow")
+            advanceUntilIdle()
+            assertEquals(listOf("hollow" to SearchSort.RELEVANT), calls)
+
+            viewModel.onSortChange(SearchSort.POPULAR)
+            advanceUntilIdle()
+            assertEquals(SearchSort.POPULAR, viewModel.uiState.value.sort)
+            assertEquals(
+                listOf("hollow" to SearchSort.RELEVANT, "hollow" to SearchSort.POPULAR),
+                calls
+            )
+        }
+
+    class MainDispatcherRule(
+        val testDispatcher: TestDispatcher = StandardTestDispatcher()
+    ) : TestWatcher() {
+        override fun starting(description: Description) {
+            Dispatchers.setMain(testDispatcher)
+        }
+
+        override fun finished(description: Description) {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class FakeGameDao : GameDao {
+        private val state = MutableStateFlow<Map<String, GameEntity>>(emptyMap())
+
+        override fun observeAll(): Flow<List<GameEntity>> =
+            state.map { map -> sorted(map.values) }
+
+        override fun observeIds(): Flow<List<String>> =
+            state.map { map -> map.keys.toList() }
+
+        override suspend fun getAll(): List<GameEntity> = sorted(state.value.values)
+
+        override suspend fun getById(id: String): GameEntity? = state.value[id]
+
+        override fun observeById(id: String): Flow<GameEntity?> =
+            state.map { map -> map[id] }
+
+        override fun observeByStatus(status: GameStatus): Flow<List<GameEntity>> =
+            state.map { map ->
+                sorted(map.values.filter { it.userStatus == status })
+            }
+
+        override fun observePinned(): Flow<List<GameEntity>> =
+            state.map { map ->
+                map.values
+                    .filter { it.isPinned }
+                    .sortedByDescending { it.updatedAt }
+            }
+
+        override suspend fun upsert(game: GameEntity) {
+            state.update { current -> current + (game.id to game) }
+        }
+
+        override suspend fun upsertAll(games: List<GameEntity>) {
+            state.update { current -> current + games.associateBy { it.id } }
+        }
+
+        override suspend fun delete(game: GameEntity) {
+            state.update { current -> current - game.id }
+        }
+
+        override suspend fun deleteById(id: String): Int {
+            var removed = 0
+            state.update { current ->
+                if (id in current) {
+                    removed = 1
+                    current - id
+                } else {
+                    current
+                }
+            }
+            return removed
+        }
+
+        override suspend fun deleteAll() {
+            state.value = emptyMap()
+        }
+
+        override suspend fun updatePinned(id: String, isPinned: Boolean, updatedAt: Long): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(isPinned = isPinned, updatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun togglePinned(id: String, updatedAt: Long): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(isPinned = !existing.isPinned, updatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun updateStatus(
+            id: String,
+            status: GameStatus,
+            updatedAt: Long
+        ): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(userStatus = status, updatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun updateRating(id: String, rating: Float?, updatedAt: Long): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(userRating = rating, updatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun updateNotes(id: String, notes: String?, updatedAt: Long): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(userNotes = notes, updatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun updateCompletionHours(id: String, hours: Double?, updatedAt: Long): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(userCompletionHours = hours, updatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun updateProtonDb(id: String, tier: ProtonDbTier, updatedAt: Long): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (id to existing.copy(protonDbTier = tier, protonDbUpdatedAt = updatedAt))
+            }
+            return count
+        }
+
+        override suspend fun updateMetadata(
+            id: String,
+            title: String,
+            igdbId: Long?,
+            steamAppId: Int?,
+            summary: String?,
+            coverUrl: String?,
+            screenshotUrls: List<String>,
+        videos: List<GameVideo>,
+            releaseYear: Int?,
+            releaseDateEpochSec: Long?,
+            genres: List<String>,
+            platforms: List<String>,
+            developers: List<String>,
+            publishers: List<String>,
+            igdbRating: Float?,
+            protonDbTier: ProtonDbTier?,
+            protonDbUpdatedAt: Long?,
+            timeToBeat: IgdbTimeToBeat?,
+            relatedGames: List<RelatedGameRef>,
+            similarGames: List<RelatedGameRef>
+        ): Int {
+            var count = 0
+            state.update { current ->
+                val existing = current[id] ?: return@update current
+                count = 1
+                current + (
+                    id to existing.copy(
+                        title = title,
+                        igdbId = igdbId,
+                        steamAppId = steamAppId,
+                        summary = summary,
+                        coverUrl = coverUrl,
+                        screenshotUrls = screenshotUrls,
+                        releaseYear = releaseYear,
+                        releaseDateEpochSec = releaseDateEpochSec,
+                        genres = genres,
+                        platforms = platforms,
+                        developers = developers,
+                        publishers = publishers,
+                        igdbRating = igdbRating,
+                        protonDbTier = protonDbTier,
+                        protonDbUpdatedAt = protonDbUpdatedAt,
+                        timeToBeat = timeToBeat,
+                        relatedGames = relatedGames,
+                        similarGames = similarGames
+                    )
+                )
+            }
+            return count
+        }
+
+        private fun sorted(entities: Collection<GameEntity>): List<GameEntity> =
+            entities.sortedWith(
+                compareByDescending<GameEntity> { it.isPinned }
+                    .thenByDescending { it.updatedAt }
+                    .thenBy { it.id }
+            )
+    }
+}

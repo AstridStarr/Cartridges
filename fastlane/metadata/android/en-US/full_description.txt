@@ -1,0 +1,24 @@
+Cartridges is a personal video game library and backlog tracker built with Material You for Android. Discover games, organize what you own or want to play, and keep your statuses, half-star ratings, personal notes, and completion times in one private, local-first app.
+
+DISCOVER AND SEARCH
+- Browse Home carousels for Trending, Top Rated, and Most Anticipated games from IGDB.
+- Search by title with Relevant, Popular, and Newest sorting to inspect full game details—including cover art, screenshots, trailers, descriptions, release dates, genres, platforms, developers, publishers, IGDB ratings, IGDB Time to Beat estimates, Related Games, and Similar Games—even before adding a game to your library.
+- Tap any related game (DLC, expansion, edition, remake, remaster, series) or similar game to explore directly.
+- NSFW content is filtered out by default and can be toggled in Settings.
+
+IGDB METADATA & PROTONDB
+- Zero-config default: uses the Cartridges IGDB proxy out of the box.
+- Optional BYOK mode: enter your own Twitch/IGDB API credentials (encrypted on-device with AndroidKeyStore and excluded from cloud backups) to query IGDB v4 directly.
+- Best-effort ProtonDB compatibility badges for PC games with a Steam App ID.
+
+YOUR LIBRARY, YOUR WAY
+- Track each game as Backlog, Playing, Completed, On Hold, Dropped, or Wishlist.
+- Rate games from 0.5 to 5.0 stars, record your personal completion time in hours once Completed, and keep auto-saved personal notes.
+- Pin favorite games so they surface prominently at the top of your library.
+- Filter by status, sort by title, rating, status, or date added, and search your saved collection.
+
+BACKUP AND RESTORE
+Export your entire library to a versioned JSON backup using Android's Storage Access Framework, then restore it later with merge or replace options. Backups preserve statuses, ratings, notes, pins, ProtonDB tiers, trailers, IGDB metadata, and your completion times.
+
+FREE AND OPEN SOURCE
+Cartridges is released under the GNU General Public License v3.0 or later. It contains no ads, no trackers, no analytics, and no proprietary Google Play Services dependencies. Your library is stored locally in a private Room database on your device.

@@ -1,0 +1,44 @@
+# R8/ProGuard rules for Cartridges release builds.
+# AGP combines every file in src/main/keepRules and passes the result to R8.
+
+# Preserve annotations and generic signatures used by kotlinx.serialization
+# and other runtime libraries that inspect metadata.
+-keepattributes RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,RuntimeVisibleTypeAnnotations,AnnotationDefault,InnerClasses,EnclosingMethod,Signature
+
+# Keep generated and handwritten kotlinx.serialization serializers for app
+# models, backup documents, and network DTOs so JSON serialization survives
+# obfuscation in release builds.
+-keepclassmembers class io.github.astridstarr.cartridges.** {
+    *** Companion;
+}
+-keepclasseswithmembers class io.github.astridstarr.cartridges.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class io.github.astridstarr.cartridges.**$$serializer {
+    *;
+}
+-keep class io.github.astridstarr.cartridges.data.remote.FlexibleImageSerializer { *; }
+-keep class io.github.astridstarr.cartridges.data.remote.FlexibleImageListSerializer { *; }
+-keep class io.github.astridstarr.cartridges.data.remote.FlexibleNameListSerializer { *; }
+-keep class io.github.astridstarr.cartridges.data.remote.FlexibleRelatedGameListSerializer { *; }
+-keep class io.github.astridstarr.cartridges.data.remote.FlexibleNullableIntSerializer { *; }
+
+# Room resolves the generated database and DAO implementations by name.
+-keep class io.github.astridstarr.cartridges.data.local.CartridgesDatabase_Impl { *; }
+-keep class io.github.astridstarr.cartridges.data.local.GameDao_Impl { *; }
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# Enum constant names are persisted in Room columns, JSON backups, and
+# rememberSaveable state, so keep them stable across release builds.
+-keep enum io.github.astridstarr.cartridges.domain.model.** {
+    <fields>;
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+    public final java.lang.String name();
+}
+-keep enum io.github.astridstarr.cartridges.data.backup.BackupImportMode {
+    <fields>;
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+    public final java.lang.String name();
+}

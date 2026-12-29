@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Strict allowlist: only the Room library database is included in cloud backup
+  and device-to-device transfer. DataStore preferences
+  (datastore/cartridges_settings.preferences_pb) and transient SQLite -shm
+  files are intentionally excluded.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="." />
+        <exclude domain="database" path="cartridges.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="." />
+        <exclude domain="database" path="cartridges.db-shm" />
+    </device-transfer>
+</data-extraction-rules>

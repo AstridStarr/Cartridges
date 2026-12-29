@@ -1,0 +1,47 @@
+[
+  {
+    "id": 119133,
+    "name": "Elden Ring",
+    "summary": "A fantasy action-RPG adventure set within a world created by Hidetaka Miyazaki and George R. R. Martin.",
+    "storyline": "Rise, Tarnished, and be guided by grace to brandish the power of the Elden Ring.",
+    "cover": { "id": 12345, "image_id": "co4jni" },
+    "screenshots": [
+      { "image_id": "sc1" },
+      "https://images.igdb.com/igdb/image/upload/t_screenshot_big/sc2.jpg"
+    ],
+    "artworks": [
+      { "image_id": "ar1" }
+    ],
+    "first_release_date": 1645747200,
+    "genres": [
+      { "id": 12, "name": "Role-playing (RPG)" },
+      { "id": 31, "name": "Adventure" }
+    ],
+    "platforms": [
+      { "id": 6, "name": "PC (Microsoft Windows)" },
+      { "id": 167, "name": "PlayStation 5" }
+    ],
+    "involved_companies": [
+      {
+        "developer": true,
+        "publisher": false,
+        "company": { "id": 1, "name": "FromSoftware" }
+      },
+      {
+        "developer": false,
+        "publisher": true,
+        "company": { "id": 2, "name": "Bandai Namco Entertainment" }
+      }
+    ],
+    "rating": 94.5,
+    "aggregated_rating": 95.0,
+    "total_rating": 94.8,
+    "external_games": [
+      { "category": 1, "uid": "1245620" }
+    ],
+    "websites": [
+      { "category": 13, "url": "https://store.steampowered.com/app/1245620/Elden_Ring/" }
+    ],
+    "url": "https://www.igdb.com/games/elden-ring"
+  }
+]
