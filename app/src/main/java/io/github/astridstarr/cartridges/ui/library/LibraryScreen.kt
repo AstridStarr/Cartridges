@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -605,7 +606,11 @@ private fun LibraryGameCard(
                 }
             ) {
                 Icon(
-                    imageVector = Icons.Filled.PushPin,
+                    imageVector = if (game.isPinned) {
+                        Icons.Filled.PushPin
+                    } else {
+                        Icons.Outlined.PushPin
+                    },
                     contentDescription = stringResource(
                         if (game.isPinned) {
                             R.string.library_unpin_game

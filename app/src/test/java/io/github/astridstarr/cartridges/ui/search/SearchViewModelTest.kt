@@ -1,7 +1,11 @@
 package io.github.astridstarr.cartridges.ui.search
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import io.github.astridstarr.cartridges.data.local.GameDao
 import io.github.astridstarr.cartridges.data.local.GameEntity
+import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.preferences.AppSettings
 import io.github.astridstarr.cartridges.data.remote.MetadataOrchestrator
 import io.github.astridstarr.cartridges.data.remote.MetadataSearchResult
@@ -89,7 +93,24 @@ class SearchViewModelTest {
         igdbId = igdbId
     )
 
-    private fun viewModel(setup: TestSetup) = SearchViewModel(setup.repository)
+    private fun viewModel(
+        setup: TestSetup,
+        preferences: AppPreferences? = null
+    ) = SearchViewModel(setup.repository, preferences = preferences)
+
+    private fun preferences(): AppPreferences = AppPreferences(InMemoryPreferencesDataStore())
+
+    private class InMemoryPreferencesDataStore : DataStore<Preferences> {
+        private val state = MutableStateFlow<Preferences>(emptyPreferences())
+        override val data: Flow<Preferences> = state
+        override suspend fun updateData(
+            transform: suspend (t: Preferences) -> Preferences
+        ): Preferences {
+            val updated = transform(state.value)
+            state.value = updated
+            return updated
+        }
+    }
 
     @Test
     fun initialPromptShowsWhenQueryIsBlank() = runTest(mainDispatcherRule.testDispatcher) {
@@ -353,9 +374,6 @@ class SearchViewModelTest {
         assertEquals(GameStatus.BACKLOG, saved.userStatus)
         assertTrue(viewModel.uiState.value.isSaved(resultGame.id))
         assertFalse(viewModel.uiState.value.isAdding(resultGame.id))
-        assertNotNull(viewModel.message.value)
-
-        viewModel.consumeMessage()
         assertNull(viewModel.message.value)
 
         // A second quick-add for an already-saved game is ignored.
@@ -363,6 +381,27 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertNull(viewModel.message.value)
     }
+
+    @Test
+    fun quickAddHonorsCustomStatusAndPersistsDefault() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val resultGame = game(id = "igdb:42", title = "Hades")
+            val setup = TestSetup()
+            setup.seed()
+            val prefs = preferences()
+            val viewModel = viewModel(setup, prefs)
+            advanceUntilIdle()
+
+            viewModel.addToLibrary(resultGame, GameStatus.PLAYING, setAsDefault = true)
+            advanceUntilIdle()
+
+            val saved = setup.repository.getGame(resultGame.id)
+            assertNotNull(saved)
+            assertEquals(GameStatus.PLAYING, saved!!.userStatus)
+            assertEquals(GameStatus.PLAYING, prefs.getSettings().defaultAddStatus)
+            assertEquals(GameStatus.PLAYING, viewModel.defaultAddStatus.value)
+            assertNull(viewModel.message.value)
+        }
 
     @Test
     fun savedIdsAreObservedFromLibrary() = runTest(mainDispatcherRule.testDispatcher) {
@@ -720,6 +759,7 @@ class SearchViewModelTest {
             steamAppId: Int?,
             summary: String?,
             coverUrl: String?,
+            igdbUrl: String?,
             screenshotUrls: List<String>,
         videos: List<GameVideo>,
             releaseYear: Int?,
@@ -746,6 +786,7 @@ class SearchViewModelTest {
                         steamAppId = steamAppId,
                         summary = summary,
                         coverUrl = coverUrl,
+                        igdbUrl = igdbUrl,
                         screenshotUrls = screenshotUrls,
                         releaseYear = releaseYear,
                         releaseDateEpochSec = releaseDateEpochSec,

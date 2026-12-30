@@ -1,7 +1,11 @@
 package io.github.astridstarr.cartridges.ui.detail
 
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import io.github.astridstarr.cartridges.data.local.GameDao
 import io.github.astridstarr.cartridges.data.local.GameEntity
+import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.preferences.AppSettings
 import io.github.astridstarr.cartridges.data.remote.MetadataGameResult
 import io.github.astridstarr.cartridges.data.remote.MetadataOrchestrator
@@ -103,8 +107,25 @@ class GameDetailViewModelTest {
         isPinned = isPinned
     )
 
-    private fun viewModel(setup: TestSetup, gameId: String = "igdb:1") =
-        GameDetailViewModel(setup.repository, gameId)
+    private fun viewModel(
+        setup: TestSetup,
+        gameId: String = "igdb:1",
+        preferences: AppPreferences? = null
+    ) = GameDetailViewModel(setup.repository, gameId, preferences)
+
+    private fun preferences(): AppPreferences = AppPreferences(InMemoryPreferencesDataStore())
+
+    private class InMemoryPreferencesDataStore : DataStore<Preferences> {
+        private val state = MutableStateFlow<Preferences>(emptyPreferences())
+        override val data: Flow<Preferences> = state
+        override suspend fun updateData(
+            transform: suspend (t: Preferences) -> Preferences
+        ): Preferences {
+            val updated = transform(state.value)
+            state.value = updated
+            return updated
+        }
+    }
 
     @Test
     fun loadsSavedGameWithFullMetadataAndUserState() = runTest(mainDispatcherRule.testDispatcher) {
@@ -200,7 +221,78 @@ class GameDetailViewModelTest {
         assertNotNull(persisted)
         assertEquals("Full description", persisted!!.summary)
         assertEquals(GameStatus.BACKLOG, persisted.userStatus)
+        assertNull(viewModel.message.value)
     }
+
+    @Test
+    fun addToLibraryHonorsCustomStatusAndPersistsDefault() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val prefs = preferences()
+            setup.onDetail = { requested ->
+                MetadataGameResult(requested.copy(title = "Hades"), MetadataSource.DEFAULT_PROXY)
+            }
+            val viewModel = viewModel(setup, "igdb:2", prefs)
+            advanceUntilIdle()
+
+            viewModel.addToLibrary(GameStatus.PLAYING, setAsDefault = true)
+            advanceUntilIdle()
+
+            val persisted = setup.repository.getGame("igdb:2")
+            assertNotNull(persisted)
+            assertEquals(GameStatus.PLAYING, persisted!!.userStatus)
+            assertEquals(GameStatus.PLAYING, prefs.getSettings().defaultAddStatus)
+            assertEquals(GameStatus.PLAYING, viewModel.defaultAddStatus.value)
+            assertNull(viewModel.message.value)
+        }
+
+    @Test
+    fun hasUserDataOnlyCountsRatingNotesOrCompletionHours() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.seed(
+                game(
+                    userStatus = GameStatus.PLAYING,
+                    isPinned = true
+                )
+            )
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.hasUserData)
+            assertEquals(GameStatus.PLAYING, viewModel.uiState.value.game?.userStatus)
+            assertTrue(viewModel.uiState.value.game!!.isPinned)
+
+            viewModel.updateRating(3.5f)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.hasUserData)
+        }
+
+    @Test
+    fun savedGameWithBlankIgdbUrlBackfillsSilently() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.seed(
+                game().copy(
+                    developers = listOf("FromSoftware"),
+                    igdbUrl = null
+                )
+            )
+            val canonicalUrl = "https://www.igdb.com/games/elden-ring"
+            setup.onDetail = { requested ->
+                MetadataGameResult(
+                    requested.copy(igdbUrl = canonicalUrl),
+                    MetadataSource.DEFAULT_PROXY
+                )
+            }
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            assertEquals(canonicalUrl, setup.repository.getGame("igdb:1")?.igdbUrl)
+            assertEquals(canonicalUrl, viewModel.uiState.value.game?.igdbUrl)
+            assertFalse(viewModel.uiState.value.isHydrating)
+            assertNull(viewModel.message.value)
+        }
 
     @Test
     fun statusRatingAndPinMutationsPersistToRepository() = runTest(mainDispatcherRule.testDispatcher) {
@@ -421,7 +513,7 @@ class GameDetailViewModelTest {
             assertNull(state.game?.userNotes)
             assertFalse(state.game!!.isPinned)
             assertEquals("", state.notesDraft)
-            assertTrue(viewModel.message.value.orEmpty().contains("removed from your library"))
+            assertNull(viewModel.message.value)
         }
 
     @Test
@@ -480,7 +572,8 @@ class GameDetailViewModelTest {
             viewModel.removeFromLibrary()
             advanceUntilIdle()
             assertNull(setup.repository.getGame("igdb:1"))
-            assertTrue(viewModel.feedback.value?.canUndoRemoval == true)
+            assertNull(viewModel.feedback.value)
+            assertNull(viewModel.message.value)
 
             viewModel.undoRemoveFromLibrary()
             advanceUntilIdle()
@@ -682,6 +775,7 @@ class GameDetailViewModelTest {
             steamAppId: Int?,
             summary: String?,
             coverUrl: String?,
+            igdbUrl: String?,
             screenshotUrls: List<String>,
         videos: List<GameVideo>,
             releaseYear: Int?,
@@ -708,6 +802,7 @@ class GameDetailViewModelTest {
                         steamAppId = steamAppId,
                         summary = summary,
                         coverUrl = coverUrl,
+                        igdbUrl = igdbUrl,
                         screenshotUrls = screenshotUrls,
                         releaseYear = releaseYear,
                         releaseDateEpochSec = releaseDateEpochSec,

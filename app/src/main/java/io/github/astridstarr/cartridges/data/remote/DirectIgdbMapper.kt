@@ -34,6 +34,7 @@ fun DirectIgdbGameDto.toGame(): Game {
         summary = summary?.trim()?.takeIf { it.isNotEmpty() }
             ?: storyline?.trim()?.takeIf { it.isNotEmpty() },
         coverUrl = resolvedCover,
+        igdbUrl = normalizeHttpsUrl(url),
         screenshotUrls = resolvedScreenshots,
         videos = parsedVideos,
         releaseYear = resolveIgdbReleaseYear(null, releaseDate, firstReleaseDate),

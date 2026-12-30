@@ -281,7 +281,8 @@ fun CartridgesApp(
                         gameId = gameId,
                         onBack = onBack,
                         onOpenGame = openGameDetail,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        preferences = container.preferences
                     )
                 }
             }
@@ -459,7 +460,8 @@ private fun MainTabShell(
                             onOpenSettings = onOpenSettings,
                             onOpenGame = onOpenGame,
                             scrollToTopTrigger = searchScrollToTop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            preferences = container.preferences
                         )
 
                         RootTab.LIBRARY -> LibraryRoute(

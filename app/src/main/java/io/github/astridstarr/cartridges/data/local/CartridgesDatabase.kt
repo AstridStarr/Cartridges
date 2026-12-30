@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [GameEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -110,6 +110,15 @@ abstract class CartridgesDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Additive 4 -> 5 migration: stores the canonical IGDB URL for sharing.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `games` ADD COLUMN `igdbUrl` TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: CartridgesDatabase? = null
 
@@ -120,7 +129,7 @@ abstract class CartridgesDatabase : RoomDatabase() {
                     CartridgesDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

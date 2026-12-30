@@ -185,7 +185,7 @@ class HomeViewModelTest {
         override suspend fun updateProtonDb(id: String, tier: ProtonDbTier, updatedAt: Long): Int = 0
         override suspend fun updateMetadata(
             id: String, title: String, igdbId: Long?, steamAppId: Int?, summary: String?,
-            coverUrl: String?, screenshotUrls: List<String>,
+            coverUrl: String?, igdbUrl: String?, screenshotUrls: List<String>,
         videos: List<GameVideo>, releaseYear: Int?, releaseDateEpochSec: Long?, genres: List<String>,
             platforms: List<String>, developers: List<String>, publishers: List<String>,
             igdbRating: Float?, protonDbTier: ProtonDbTier?, protonDbUpdatedAt: Long?,

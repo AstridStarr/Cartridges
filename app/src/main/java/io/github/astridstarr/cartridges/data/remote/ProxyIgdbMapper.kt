@@ -38,6 +38,7 @@ fun ProxyIgdbGameDto.toGame(): Game {
         summary = summary?.trim()?.takeIf { it.isNotEmpty() }
             ?: storyline?.trim()?.takeIf { it.isNotEmpty() },
         coverUrl = resolvedCover,
+        igdbUrl = normalizeHttpsUrl(url),
         screenshotUrls = resolvedScreenshots,
         videos = parsedVideos,
         releaseYear = resolveIgdbReleaseYear(year, releaseDate, firstReleaseDate),
@@ -82,6 +83,30 @@ fun ProxyIgdbHomeResponse.toFeed(): HomeDiscoveryFeed = HomeDiscoveryFeed(
 )
 
 fun ProxyIgdbHomeResponse.toHomeDiscoveryFeed(): HomeDiscoveryFeed = toFeed()
+
+internal fun normalizeHttpsUrl(raw: String?): String? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
+    val httpsPrefix = "https://"
+    val httpPrefix = "http://"
+    return when {
+        trimmed.startsWith(httpsPrefix, ignoreCase = true) ->
+            if (trimmed.length > httpsPrefix.length) {
+                httpsPrefix + trimmed.substring(httpsPrefix.length)
+            } else {
+                null
+            }
+
+        trimmed.startsWith(httpPrefix, ignoreCase = true) ->
+            if (trimmed.length > httpPrefix.length) {
+                httpsPrefix + trimmed.substring(httpPrefix.length)
+            } else {
+                null
+            }
+
+        else -> null
+    }
+}
 
 private fun ProxyIgdbGameDto.resolveDevelopers(): List<String> {
     if (developers.isNotEmpty()) return developers.distinct()

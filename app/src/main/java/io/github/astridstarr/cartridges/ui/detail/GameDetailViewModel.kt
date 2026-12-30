@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
@@ -15,8 +16,10 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -71,15 +74,14 @@ data class GameDetailUiState(
         get() = game != null && (
             game.userRating != null ||
                 !game.userNotes.isNullOrBlank() ||
-                game.userCompletionHours != null ||
-                game.isPinned ||
-                game.userStatus != GameStatus.BACKLOG
+                game.userCompletionHours != null
             )
 }
 
 class GameDetailViewModel(
     private val repository: LibraryRepository,
-    private val gameId: String
+    private val gameId: String,
+    private val preferences: AppPreferences? = null
 ) : ViewModel() {
 
     private data class ParsedHours(val value: Double?, val isValid: Boolean)
@@ -107,6 +109,13 @@ class GameDetailViewModel(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    val defaultAddStatus: StateFlow<GameStatus?> =
+        preferences?.defaultAddStatus?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null
+        ) ?: MutableStateFlow<GameStatus?>(null).asStateFlow()
 
     private var hydrationJob: Job? = null
     private var notesSaveJob: Job? = null
@@ -178,6 +187,21 @@ class GameDetailViewModel(
                                 formatCompletionHours(saved.userCompletionHours)
                             }
                         )
+                    }
+                    if (!needsHydration && saved.hasIgdbIdentifier() && saved.igdbUrl.isNullOrBlank()) {
+                        viewModelScope.launch {
+                            val backfilled = runCatching {
+                                repository.fetchGameDetails(saved, forceRefresh = false)
+                            }.getOrNull()?.game?.igdbUrl?.takeIf { it.isNotBlank() } ?: return@launch
+                            _uiState.update { latest ->
+                                val current = latest.game
+                                if (latest.isSaved && current != null && current.id == saved.id && current.igdbUrl.isNullOrBlank()) {
+                                    latest.copy(game = current.copy(igdbUrl = backfilled))
+                                } else {
+                                    latest
+                                }
+                            }
+                        }
                     }
                     val hydrated = try {
                         hydrateIfThin(saved)
@@ -308,7 +332,10 @@ class GameDetailViewModel(
     }
 
     /** Saves an unsaved metadata preview into the library. */
-    fun addToLibrary() {
+    fun addToLibrary(
+        status: GameStatus = GameStatus.BACKLOG,
+        setAsDefault: Boolean = false
+    ) {
         val state = _uiState.value
         val game = state.game ?: return
         if (state.isSaved || state.isUpdatingLibrary) return
@@ -318,8 +345,11 @@ class GameDetailViewModel(
                 lastRemovedSnapshot = null
                 val saved = repository.addToLibrary(
                     game = game,
-                    status = GameStatus.BACKLOG
+                    status = status
                 )
+                if (setAsDefault) {
+                    runCatching { preferences?.setDefaultAddStatus(status) }
+                }
                 _uiState.update { latest ->
                     latest.copy(
                         game = saved,
@@ -333,7 +363,6 @@ class GameDetailViewModel(
                         completionHoursError = false
                     )
                 }
-                emitMessage("\"${saved.title}\" added to your library")
                 enrichIfNeeded(saved)
             } catch (e: CancellationException) {
                 throw e
@@ -377,10 +406,6 @@ class GameDetailViewModel(
                             completionHoursError = false
                         )
                     }
-                    emitMessage(
-                        text = "\"${snapshot.title}\" removed from your library",
-                        canUndoRemoval = true
-                    )
                 } else {
                     _uiState.update { it.copy(isUpdatingLibrary = false) }
                     emitMessage(DEFAULT_NOT_FOUND)
@@ -417,7 +442,6 @@ class GameDetailViewModel(
                         completionHoursError = false
                     )
                 }
-                emitMessage("\"${restored.title}\" restored to your library")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -721,9 +745,13 @@ class GameDetailViewModel(
         private const val DEFAULT_COMPLETION_INVALID =
             "Enter a positive number of hours."
 
-        fun factory(repository: LibraryRepository, gameId: String): ViewModelProvider.Factory =
+        fun factory(
+            repository: LibraryRepository,
+            gameId: String,
+            preferences: AppPreferences? = null
+        ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { GameDetailViewModel(repository, gameId) }
+                initializer { GameDetailViewModel(repository, gameId, preferences) }
             }
     }
 }

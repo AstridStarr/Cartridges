@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
@@ -18,9 +19,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -71,11 +74,19 @@ data class SearchUiState(
 
 class SearchViewModel(
     private val repository: LibraryRepository,
-    private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS
+    private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
+    private val preferences: AppPreferences? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    val defaultAddStatus: StateFlow<GameStatus?> =
+        preferences?.defaultAddStatus?.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null
+        ) ?: MutableStateFlow<GameStatus?>(null).asStateFlow()
 
     private val messageIdCounter = AtomicLong(0L)
 
@@ -306,10 +317,14 @@ class SearchViewModel(
     }
 
     /**
-     * Quick-adds [game] to the library with the default backlog status.
+     * Quick-adds [game] to the library with [status].
      * Duplicate and concurrent requests for the same game are ignored.
      */
-    fun addToLibrary(game: Game) {
+    fun addToLibrary(
+        game: Game,
+        status: GameStatus = GameStatus.BACKLOG,
+        setAsDefault: Boolean = false
+    ) {
         val current = _uiState.value
         if (game.id in current.savedGameIds || game.id in current.addingGameIds) return
 
@@ -318,11 +333,13 @@ class SearchViewModel(
         }
         viewModelScope.launch {
             try {
-                repository.addToLibrary(game = game, status = GameStatus.BACKLOG)
+                repository.addToLibrary(game = game, status = status)
+                if (setAsDefault) {
+                    runCatching { preferences?.setDefaultAddStatus(status) }
+                }
                 _uiState.update { state ->
                     state.copy(savedGameIds = state.savedGameIds + game.id)
                 }
-                emitMessage("\"${game.title}\" added to your library")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -416,9 +433,10 @@ class SearchViewModel(
 
         fun factory(
             repository: LibraryRepository,
-            debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS
+            debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
+            preferences: AppPreferences? = null
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SearchViewModel(repository, debounceMillis) }
+            initializer { SearchViewModel(repository, debounceMillis, preferences) }
         }
     }
 }

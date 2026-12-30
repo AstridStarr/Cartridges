@@ -21,6 +21,7 @@ data class Game(
     val steamAppId: Int? = null,
     val summary: String? = null,
     val coverUrl: String? = null,
+    val igdbUrl: String? = null,
     val screenshotUrls: List<String> = emptyList(),
     val videos: List<GameVideo> = emptyList(),
     val releaseYear: Int? = null,

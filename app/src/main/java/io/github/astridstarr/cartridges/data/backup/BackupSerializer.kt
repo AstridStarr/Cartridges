@@ -103,6 +103,7 @@ class BackupSerializer(
                 return "Game '$id' has invalid rating $rating"
             }
             validateHttpsImageUrl(id, "coverUrl", game.coverUrl)?.let { return it }
+            validateHttpsImageUrl(id, "igdbUrl", game.igdbUrl)?.let { return it }
             game.screenshotUrls.forEachIndexed { shotIndex, url ->
                 validateHttpsImageUrl(id, "screenshotUrls[$shotIndex]", url)?.let { return it }
             }

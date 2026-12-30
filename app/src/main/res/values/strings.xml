@@ -81,6 +81,12 @@
     <string name="detail_rate_star_description">Rate %1$s out of 5 stars</string>
     <string name="detail_pin">Pin</string>
     <string name="detail_unpin">Unpin</string>
+    <string name="detail_share">Share</string>
+    <string name="detail_share_chooser_title">Share game</string>
+    <string name="add_to_library_dialog_title">Add to library</string>
+    <string name="add_to_library_make_default">Make this my default</string>
+    <string name="add_to_library_confirm">Add</string>
+    <string name="add_to_library_cancel">Cancel</string>
     <string name="detail_notes">Personal Notes</string>
     <string name="detail_notes_hint">Write your thoughts, tips, or memories…</string>
     <string name="detail_notes_unsaved">Unsaved changes</string>

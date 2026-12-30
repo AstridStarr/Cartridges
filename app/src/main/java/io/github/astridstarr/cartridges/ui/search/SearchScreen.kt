@@ -93,8 +93,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
+import io.github.astridstarr.cartridges.data.preferences.AppPreferences
+import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.IgdbFilterCatalog
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
+import io.github.astridstarr.cartridges.ui.components.AddToLibraryDialog
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.SearchResultCardSkeleton
@@ -112,13 +115,15 @@ fun SearchRoute(
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
     scrollToTopTrigger: Int = 0,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    preferences: AppPreferences? = null
 ) {
     val viewModel: SearchViewModel = viewModel(
-        factory = SearchViewModel.factory(repository)
+        factory = SearchViewModel.factory(repository, preferences = preferences)
     )
     val state by viewModel.uiState.collectAsState()
     val messageEvent by viewModel.messageEvent.collectAsState()
+    val defaultAddStatus by viewModel.defaultAddStatus.collectAsState()
 
     SearchScreen(
         state = state,
@@ -127,7 +132,10 @@ fun SearchRoute(
         onSortChange = viewModel::onSortChange,
         onClearQuery = viewModel::clearQuery,
         onRetry = viewModel::retry,
-        onAddToLibrary = viewModel::addToLibrary,
+        onAddToLibrary = { game, status, makeDefault ->
+            viewModel.addToLibrary(game, status, makeDefault)
+        },
+        defaultAddStatus = defaultAddStatus,
         onMessageShown = viewModel::consumeMessage,
         onFiltersChange = viewModel::onFiltersChange,
         onClearFilters = viewModel::clearFilters,
@@ -148,7 +156,8 @@ fun SearchScreen(
     onSortChange: (SearchSort) -> Unit,
     onClearQuery: () -> Unit,
     onRetry: () -> Unit,
-    onAddToLibrary: (Game) -> Unit,
+    onAddToLibrary: (Game, GameStatus, Boolean) -> Unit,
+    defaultAddStatus: GameStatus? = null,
     onMessageShown: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
@@ -164,6 +173,18 @@ fun SearchScreen(
     val listState = rememberLazyListState()
     var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
     var showFilters by remember { mutableStateOf(false) }
+    var pendingAddGame by remember { mutableStateOf<Game?>(null) }
+
+    val onQuickAdd: (Game) -> Unit = { game ->
+        val defaultStatus = defaultAddStatus
+        if (defaultStatus != null) {
+            haptics.confirm()
+            onAddToLibrary(game, defaultStatus, false)
+        } else {
+            haptics.click()
+            pendingAddGame = game
+        }
+    }
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > lastHandledTrigger) {
@@ -301,7 +322,7 @@ fun SearchScreen(
                             results = state.results,
                             isSaved = state::isSaved,
                             isAdding = state::isAdding,
-                            onAddToLibrary = onAddToLibrary,
+                            onAddToLibrary = onQuickAdd,
                             onOpenGame = onOpenGame,
                             hasMore = state.hasMore,
                             isLoadingMore = state.isLoadingMore,
@@ -328,6 +349,17 @@ fun SearchScreen(
                 }
             )
         }
+    }
+
+    pendingAddGame?.let { game ->
+        AddToLibraryDialog(
+            gameTitle = game.title,
+            onConfirm = { status, makeDefault ->
+                pendingAddGame = null
+                onAddToLibrary(game, status, makeDefault)
+            },
+            onDismiss = { pendingAddGame = null }
+        )
     }
 }
 
@@ -856,12 +888,8 @@ private fun QuickAddButton(
         }
 
         else -> {
-            val haptics = LocalAppHaptics.current
             FilledTonalButton(
-                onClick = {
-                    haptics.confirm()
-                    onAddToLibrary()
-                },
+                onClick = onAddToLibrary,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(
