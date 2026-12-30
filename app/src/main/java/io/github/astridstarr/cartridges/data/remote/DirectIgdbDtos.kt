@@ -54,6 +54,8 @@ data class DirectIgdbGameDto(
     val timeToBeat: DirectIgdbTimeToBeatDto? = null,
     val relatedGames: List<DirectIgdbRelatedGameDto> = emptyList(),
     val similarGames: List<DirectIgdbRelatedGameDto> = emptyList(),
+    val gameType: Int? = null,
+    val versionParent: Long? = null,
     val url: String? = null,
     val isNsfw: Boolean = false,
     val videos: List<DirectIgdbVideoDto> = emptyList()
@@ -78,7 +80,9 @@ data class DirectIgdbSearchResponse(
     val results: List<DirectIgdbGameDto> = emptyList(),
     val total: Int? = null,
     val limit: Int? = null,
-    val offset: Int? = null
+    val offset: Int? = null,
+    val hasMore: Boolean = false,
+    val nextOffset: Int = (offset ?: 0) + results.size
 )
 
 internal fun parseDirectSearchResponse(
@@ -250,6 +254,8 @@ private fun parseDirectIgdbGame(
         timeToBeat = parsedTimeToBeat ?: parseDirectTimeToBeat(obj["time_to_beat"] as? JsonObject),
         relatedGames = parseDirectRelatedGames(obj, versionBlocks, includeNsfw),
         similarGames = parseDirectSimilarGames(obj, includeNsfw),
+        gameType = obj["game_type"]?.intValue(),
+        versionParent = obj["version_parent"]?.longValue(),
         url = obj.stringValue("url"),
         isNsfw = isNsfwJsonGame(obj),
         videos = parseDirectVideoList(obj["videos"])

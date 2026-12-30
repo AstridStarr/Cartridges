@@ -2,10 +2,15 @@
 
 package io.github.astridstarr.cartridges.data.remote
 
+import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
+import io.github.astridstarr.cartridges.domain.model.HomeSection
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.log10
@@ -68,36 +73,92 @@ class DirectIgdbClient(
         limit: Int = DEFAULT_LIMIT,
         offset: Int = DEFAULT_OFFSET,
         sort: SearchSort = SearchSort.RELEVANT,
-        includeNsfw: Boolean = false
+        includeNsfw: Boolean = false,
+        filters: SearchFilters = SearchFilters()
     ): DirectIgdbSearchResponse {
         require(limit >= 1) { "limit must be at least 1" }
         require(offset >= 0) { "offset must not be negative" }
         val trimmed = query.trim()
         val escaped = escapeApicalypse(trimmed)
-        if (escaped.isEmpty()) {
+        val normalizedFilters = filters.normalized()
+        if (escaped.isEmpty() && normalizedFilters.isEmpty) {
             return DirectIgdbSearchResponse(limit = limit, offset = offset)
+        }
+        if (escaped.isEmpty()) {
+            return searchWithFiltersOnly(limit, offset, sort, includeNsfw, normalizedFilters)
         }
 
         val fetchLimit = SEARCH_POOL_LIMIT
-        val nsfwClause = if (includeNsfw) "" else " & $NSFW_APICALYPSE_CLAUSE"
+        val whereClauses = buildList {
+            add(MAIN_GAME_WHERE)
+            addAll(buildFilterClauses(normalizedFilters))
+            if (!includeNsfw) add(NSFW_APICALYPSE_CLAUSE)
+        }
         val body = buildString {
             append(SEARCH_FIELDS).appendLine()
             append("search \"").append(escaped).appendLine("\";")
-            append("where game_type = ").append(SEARCH_ALLOWED_GAME_TYPES)
-                .append(" & version_parent = null").append(nsfwClause).appendLine(";")
+            append("where ").append(whereClauses.joinToString(" & ")).appendLine(";")
             append("limit ").append(fetchLimit).appendLine(";")
         }
         val payload = requireNotNull(requestGames(body))
         val parsed = parseJsonPayload(payload, "IGDB") { element ->
             parseDirectSearchResponse(element, limit, offset)
         }
-        val filtered = parsed.results.filter { !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw) }
+        val filtered = parsed.results.filter {
+            isMainGame(it) && !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw)
+        }
         val ranked = rankDirectSearchResults(filtered, trimmed, sort)
+        val sliced = ranked.drop(offset).take(limit)
         return DirectIgdbSearchResponse(
-            results = ranked.drop(offset).take(limit),
+            results = sliced,
             total = ranked.size,
             limit = limit,
-            offset = offset
+            offset = offset,
+            hasMore = offset + sliced.size < ranked.size,
+            nextOffset = offset + sliced.size
+        )
+    }
+
+    private suspend fun searchWithFiltersOnly(
+        limit: Int,
+        offset: Int,
+        sort: SearchSort,
+        includeNsfw: Boolean,
+        filters: SearchFilters
+    ): DirectIgdbSearchResponse {
+        val whereClauses = buildList {
+            add(MAIN_GAME_WHERE)
+            addAll(buildFilterClauses(filters))
+            if (!includeNsfw) add(NSFW_APICALYPSE_CLAUSE)
+        }
+        val orderClause = if (sort == SearchSort.NEWEST) {
+            "first_release_date desc"
+        } else {
+            "total_rating_count desc"
+        }
+        val body = buildString {
+            append(SEARCH_FIELDS).appendLine()
+            append("where ").append(whereClauses.joinToString(" & ")).appendLine(";")
+            append("sort ").append(orderClause).appendLine(";")
+            append("limit ").append(limit + 1).appendLine(";")
+            append("offset ").append(offset).appendLine(";")
+        }
+        val payload = requireNotNull(requestGames(body))
+        val parsed = parseJsonPayload(payload, "IGDB") { element ->
+            parseDirectSearchResponse(element, limit + 1, offset)
+        }
+        val raw = parsed.results
+        val hasMore = raw.size > limit
+        val results = raw.take(limit).filter {
+            isMainGame(it) && !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw)
+        }
+        return DirectIgdbSearchResponse(
+            results = results,
+            total = parsed.total,
+            limit = limit,
+            offset = offset,
+            hasMore = hasMore,
+            nextOffset = offset + limit
         )
     }
 
@@ -157,8 +218,8 @@ class DirectIgdbClient(
             appendLine("};")
             appendLine("query games \"top_rated\" {")
             append("  fields ").append(HOME_CARD_FIELDS).appendLine(";")
-            append("  where cover != null & total_rating != null & total_rating_count >= 100")
-                .append(nsfwClause).appendLine(";")
+            append("  where cover != null & total_rating != null & total_rating_count >= 100 & ")
+                .append(MAIN_GAME_WHERE).append(nsfwClause).appendLine(";")
             appendLine("  sort total_rating desc;")
             append("  limit ").append(fetchLimit).appendLine(";")
             appendLine("};")
@@ -166,7 +227,8 @@ class DirectIgdbClient(
             append("  fields ").append(HOME_CARD_FIELDS).appendLine(";")
             append("  where cover != null & first_release_date > ").append(nowSec)
                 .append(" & first_release_date <= ").append(anticipatedHorizonSec)
-                .append(" & hypes != null").append(nsfwClause).appendLine(";")
+                .append(" & hypes != null & ").append(MAIN_GAME_WHERE)
+                .append(nsfwClause).appendLine(";")
             appendLine("  sort hypes desc;")
             append("  limit ").append(fetchLimit).appendLine(";")
             appendLine("};")
@@ -177,7 +239,9 @@ class DirectIgdbClient(
             parseMultiqueryBlocks(element)
         }
 
-        val allow: (DirectIgdbGameDto) -> Boolean = { !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw) }
+        val allow: (DirectIgdbGameDto) -> Boolean = {
+            isMainGame(it) && !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw)
+        }
 
         val popularIds = (blocks["popular_ids"] as? JsonArray)
             .orEmpty()
@@ -192,7 +256,8 @@ class DirectIgdbClient(
             val trendingBody = buildString {
                 append("fields ").append(HOME_CARD_FIELDS).appendLine(";")
                 append("where id = (").append(popularIds.joinToString(","))
-                    .append(") & cover != null").append(nsfwClause).appendLine(";")
+                    .append(") & cover != null & ").append(MAIN_GAME_WHERE)
+                    .append(nsfwClause).appendLine(";")
                 append("limit ").append(popularIds.size).append(";")
             }
             val trendingPayload = requestIgdb("games", trendingBody)
@@ -232,9 +297,179 @@ class DirectIgdbClient(
         limit: Int = DEFAULT_LIMIT,
         offset: Int = DEFAULT_OFFSET,
         sort: SearchSort = SearchSort.RELEVANT,
-        includeNsfw: Boolean = false
+        includeNsfw: Boolean = false,
+        filters: SearchFilters = SearchFilters()
     ): List<Game> =
-        search(query, limit, offset, sort, includeNsfw).results.map { it.toGame() }
+        search(query, limit, offset, sort, includeNsfw, filters).results.map { it.toGame() }
+
+    /**
+     * Fetches a paginated browse page for a Home section or filtered/tag
+     * browse query, enforcing main-game-only results.
+     */
+    suspend fun browse(
+        section: HomeSection? = null,
+        filters: SearchFilters = SearchFilters(),
+        limit: Int = DEFAULT_LIMIT,
+        offset: Int = DEFAULT_OFFSET,
+        sort: BrowseSort = BrowseSort.POPULAR,
+        includeNsfw: Boolean = false
+    ): DirectIgdbSearchResponse {
+        require(limit >= 1) { "limit must be at least 1" }
+        require(offset >= 0) { "offset must not be negative" }
+
+        val normalizedFilters = filters.normalized()
+        return if (section == HomeSection.TRENDING) {
+            browseTrending(limit, offset, includeNsfw, normalizedFilters)
+        } else {
+            browseGames(section, normalizedFilters, limit, offset, sort, includeNsfw)
+        }
+    }
+
+    private suspend fun browseTrending(
+        limit: Int,
+        offset: Int,
+        includeNsfw: Boolean,
+        filters: SearchFilters
+    ): DirectIgdbSearchResponse {
+        val popularBody = buildString {
+            appendLine("query popularity_primitives \"popular_ids\" {")
+            appendLine("  fields game_id, value;")
+            appendLine("  where popularity_type = 1;")
+            appendLine("  sort value desc;")
+            append("  limit ").append(TRENDING_POOL_LIMIT).appendLine(";")
+            appendLine("};")
+        }
+        val payload = requireNotNull(requestIgdb("multiquery", popularBody))
+        val blocks = parseJsonPayload(payload, "IGDB") { element ->
+            parseMultiqueryBlocks(element)
+        }
+        val popularIds = (blocks["popular_ids"] as? JsonArray)
+            .orEmpty()
+            .mapNotNull { item ->
+                (item as? JsonObject)?.get("game_id")?.longValue()?.takeIf { it > 0L }
+            }
+            .distinct()
+            .take(TRENDING_POOL_LIMIT)
+        if (popularIds.isEmpty()) {
+            return DirectIgdbSearchResponse(limit = limit, offset = offset)
+        }
+
+        val whereClauses = buildList {
+            add("id = (${popularIds.joinToString(",")})")
+            add("cover != null")
+            add(MAIN_GAME_WHERE)
+            addAll(buildFilterClauses(filters))
+            if (!includeNsfw) add(NSFW_APICALYPSE_CLAUSE)
+        }
+        val hydrateBody = buildString {
+            append(SEARCH_FIELDS).appendLine()
+            append("where ").append(whereClauses.joinToString(" & ")).appendLine(";")
+            append("limit ").append(popularIds.size).append(";")
+        }
+        val hydratePayload = requestIgdb("games", hydrateBody)
+            ?: return DirectIgdbSearchResponse(limit = limit, offset = offset)
+        val raw = parseJsonPayload(hydratePayload, "IGDB") { element ->
+            parseDirectSearchResponse(element, popularIds.size, 0).results
+        }
+        val byId = raw.associateBy { it.id }
+        val ordered = popularIds
+            .mapNotNull { byId[it] }
+            .filter {
+                isMainGame(it) && !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw)
+            }
+        val sliced = ordered.drop(offset).take(limit)
+        return DirectIgdbSearchResponse(
+            results = sliced,
+            total = ordered.size,
+            limit = limit,
+            offset = offset,
+            hasMore = offset + sliced.size < ordered.size,
+            nextOffset = offset + sliced.size
+        )
+    }
+
+    private suspend fun browseGames(
+        section: HomeSection?,
+        filters: SearchFilters,
+        limit: Int,
+        offset: Int,
+        sort: BrowseSort,
+        includeNsfw: Boolean
+    ): DirectIgdbSearchResponse {
+        val whereClauses = buildList {
+            add(MAIN_GAME_WHERE)
+            addAll(buildFilterClauses(filters))
+            if (!includeNsfw) add(NSFW_APICALYPSE_CLAUSE)
+        }
+        val orderClause = when (section) {
+            HomeSection.TOP_RATED -> "total_rating desc"
+            HomeSection.MOST_ANTICIPATED -> "hypes desc"
+            HomeSection.TRENDING -> "total_rating_count desc"
+            null -> when (sort) {
+                BrowseSort.POPULAR -> "total_rating_count desc"
+                BrowseSort.RATING -> "total_rating desc"
+                BrowseSort.NEWEST -> "first_release_date desc"
+            }
+        }
+        val body = buildString {
+            append(SEARCH_FIELDS).appendLine()
+            append("where ").append(whereClauses.joinToString(" & ")).appendLine(";")
+            append("sort ").append(orderClause).appendLine(";")
+            append("limit ").append(limit + 1).appendLine(";")
+            append("offset ").append(offset).appendLine(";")
+        }
+        val payload = requireNotNull(requestGames(body))
+        val parsed = parseJsonPayload(payload, "IGDB") { element ->
+            parseDirectSearchResponse(element, limit + 1, offset)
+        }
+        val raw = parsed.results
+        val hasMore = raw.size > limit
+        val results = raw.take(limit).filter {
+            isMainGame(it) && !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw)
+        }
+        return DirectIgdbSearchResponse(
+            results = results,
+            total = parsed.total,
+            limit = limit,
+            offset = offset,
+            hasMore = hasMore,
+            nextOffset = offset + limit
+        )
+    }
+
+    private fun buildFilterClauses(filters: SearchFilters): List<String> {
+        val normalized = filters.normalized()
+        val clauses = mutableListOf<String>()
+        if (normalized.platformIds.isNotEmpty()) {
+            clauses += "platforms = (${normalized.platformIds.sorted().joinToString(",")})"
+        }
+        if (normalized.genreIds.isNotEmpty()) {
+            clauses += "genres = (${normalized.genreIds.sorted().joinToString(",")})"
+        }
+        normalized.platformName?.let {
+            clauses += "platforms.name ~ \"${escapeApicalypse(it)}\""
+        }
+        normalized.genreName?.let {
+            clauses += "genres.name ~ \"${escapeApicalypse(it)}\""
+        }
+        normalized.companyName?.let {
+            clauses += "involved_companies.company.name ~ \"${escapeApicalypse(it)}\""
+        }
+        normalized.yearFrom?.let { year ->
+            val epoch = LocalDate.of(year, 1, 1)
+                .atStartOfDay(ZoneOffset.UTC)
+                .toEpochSecond()
+            clauses += "first_release_date >= $epoch"
+        }
+        normalized.yearTo?.let { year ->
+            val epoch = LocalDate.of(year, 12, 31)
+                .atTime(23, 59, 59)
+                .toEpochSecond(ZoneOffset.UTC)
+            clauses += "first_release_date <= $epoch"
+        }
+        normalized.minRating?.let { clauses += "total_rating >= $it" }
+        return clauses
+    }
 
     suspend fun getAccessToken(forceRefresh: Boolean = false): String =
         resolveAccessToken(forceRefresh)
@@ -592,6 +827,10 @@ class DirectIgdbClient(
     private fun normalizeTitle(raw: String): String =
         raw.lowercase().replace(NON_ALNUM_REGEX, " ").trim()
 
+    private fun isMainGame(game: DirectIgdbGameDto): Boolean =
+        game.versionParent == null &&
+            (game.gameType == null || game.gameType in MAIN_GAME_TYPE_IDS)
+
     private fun isMobileOnlyGame(game: DirectIgdbGameDto): Boolean =
         game.platforms.isNotEmpty() && game.platforms.all { it.trim().lowercase() in MOBILE_PLATFORM_NAMES }
 
@@ -613,8 +852,12 @@ class DirectIgdbClient(
         private const val MIN_HOME_LIMIT = 5
         private const val MAX_HOME_LIMIT = 25
         private const val SEARCH_ALLOWED_GAME_TYPES = "(0,8,9,10)"
+        private const val MAIN_GAME_WHERE =
+            "game_type = $SEARCH_ALLOWED_GAME_TYPES & version_parent = null"
+        private val MAIN_GAME_TYPE_IDS = setOf(0, 8, 9, 10)
         private const val NSFW_APICALYPSE_CLAUSE = "(themes = null | themes != (42))"
         private const val SEARCH_POOL_LIMIT = 100
+        private const val TRENDING_POOL_LIMIT = 200
         private const val ANTICIPATED_HORIZON_DAYS = 730L
         private val IGDB_CONTENT_TYPE = "text/plain; charset=utf-8".toMediaType()
         private val CONTROL_CHARS_REGEX = Regex("[\u0000-\u001F\u007F]")
@@ -624,7 +867,7 @@ class DirectIgdbClient(
             "fields name,summary,cover.image_id,first_release_date," +
                 "genres.name,themes,platforms.name,involved_companies.company.name," +
                 "involved_companies.developer,involved_companies.publisher," +
-                "game_type,rating,rating_count,aggregated_rating,total_rating," +
+                "game_type,version_parent,rating,rating_count,aggregated_rating,total_rating," +
                 "total_rating_count,hypes,external_games.external_game_source," +
                 "external_games.category,external_games.uid,external_games.url," +
                 "websites.category,websites.url;"
@@ -654,7 +897,7 @@ class DirectIgdbClient(
                 "similar_games.first_release_date,similar_games.platforms.name,similar_games.themes,url;"
 
         private const val HOME_CARD_FIELDS =
-            "id,name,first_release_date,cover.image_id,platforms.name,themes"
+            "id,name,first_release_date,cover.image_id,platforms.name,themes,game_type"
 
         val defaultJson: Json = Json {
             ignoreUnknownKeys = true

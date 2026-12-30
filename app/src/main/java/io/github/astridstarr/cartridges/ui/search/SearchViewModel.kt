@@ -11,6 +11,7 @@ import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataSource
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -40,17 +41,28 @@ data class SearchUiState(
     val errorMessage: String? = null,
     val lastSearchedQuery: String = "",
     val savedGameIds: Set<String> = emptySet(),
-    val addingGameIds: Set<String> = emptySet()
+    val addingGameIds: Set<String> = emptySet(),
+    val filters: SearchFilters = SearchFilters(),
+    val isLoadingMore: Boolean = false,
+    val hasMore: Boolean = false,
+    val nextOffset: Int = 0,
+    val loadMoreError: String? = null
 ) {
     /** Display label for the active metadata provider, if a search has resolved. */
     val tierLabel: String?
         get() = source?.displayName
 
     val showInitialPrompt: Boolean
-        get() = !isSearching && errorMessage == null && query.trim().length < SearchViewModel.MIN_QUERY_LENGTH
+        get() = !isSearching &&
+            errorMessage == null &&
+            query.trim().length < SearchViewModel.MIN_QUERY_LENGTH &&
+            filters.isEmpty
 
     val showNoResults: Boolean
-        get() = !isSearching && errorMessage == null && lastSearchedQuery.isNotBlank() && results.isEmpty()
+        get() = !isSearching &&
+            errorMessage == null &&
+            (lastSearchedQuery.isNotBlank() || !filters.isEmpty) &&
+            results.isEmpty()
 
     fun isSaved(gameId: String): Boolean = gameId in savedGameIds
 
@@ -74,6 +86,7 @@ class SearchViewModel(
     val messageEvent: StateFlow<Pair<Long, String>?> = _messageEvent.asStateFlow()
 
     private var searchJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -83,12 +96,16 @@ class SearchViewModel(
         }
         viewModelScope.launch {
             repository.cacheVersion.drop(1).collect {
-                if (_uiState.value.query.trim().length >= MIN_QUERY_LENGTH) {
+                val state = _uiState.value
+                if (state.query.trim().length >= MIN_QUERY_LENGTH || !state.filters.isEmpty) {
                     retry()
                 }
             }
         }
     }
+
+    private fun hasActiveSearch(query: String, filters: SearchFilters): Boolean =
+        query.length >= MIN_QUERY_LENGTH || !filters.isEmpty
 
     private fun emitMessage(text: String) {
         _messageEvent.value = messageIdCounter.incrementAndGet() to text
@@ -98,8 +115,10 @@ class SearchViewModel(
     /** Updates the query and schedules a debounced metadata search once at least 2 chars are entered. */
     fun onQueryChange(rawQuery: String) {
         searchJob?.cancel()
+        loadMoreJob?.cancel()
         val trimmed = rawQuery.trim()
-        if (trimmed.length < MIN_QUERY_LENGTH) {
+        val activeFilters = _uiState.value.filters.normalized()
+        if (!hasActiveSearch(trimmed, activeFilters)) {
             _uiState.update { state ->
                 state.copy(
                     query = rawQuery,
@@ -107,7 +126,11 @@ class SearchViewModel(
                     results = emptyList(),
                     source = null,
                     errorMessage = null,
-                    lastSearchedQuery = ""
+                    lastSearchedQuery = "",
+                    isLoadingMore = false,
+                    hasMore = false,
+                    nextOffset = 0,
+                    loadMoreError = null
                 )
             }
             return
@@ -120,14 +143,18 @@ class SearchViewModel(
                 results = emptyList(),
                 source = null,
                 errorMessage = null,
-                lastSearchedQuery = ""
+                lastSearchedQuery = "",
+                isLoadingMore = false,
+                hasMore = false,
+                nextOffset = 0,
+                loadMoreError = null
             )
         }
 
         val activeSort = _uiState.value.sort
         searchJob = viewModelScope.launch {
             delay(debounceMillis.coerceAtLeast(0L))
-            executeSearch(trimmed, activeSort, forceRefresh = false)
+            executeSearch(trimmed, activeSort, activeFilters, forceRefresh = false)
         }
     }
 
@@ -135,20 +162,74 @@ class SearchViewModel(
     fun onSortChange(sort: SearchSort) {
         if (_uiState.value.sort == sort) return
         _uiState.update { it.copy(sort = sort) }
-        val trimmed = _uiState.value.query.trim()
-        if (trimmed.length < MIN_QUERY_LENGTH) return
+        val state = _uiState.value
+        val trimmed = state.query.trim()
+        val activeFilters = state.filters.normalized()
+        if (!hasActiveSearch(trimmed, activeFilters)) return
         searchJob?.cancel()
+        loadMoreJob?.cancel()
+        _uiState.update { current ->
+            current.copy(
+                isSearching = true,
+                results = emptyList(),
+                source = null,
+                errorMessage = null,
+                isLoadingMore = false,
+                hasMore = false,
+                nextOffset = 0,
+                loadMoreError = null
+            )
+        }
+        searchJob = viewModelScope.launch {
+            executeSearch(trimmed, sort, activeFilters, forceRefresh = false)
+        }
+    }
+
+    /** Applies new filters and immediately re-runs the search when a query or filter is active. */
+    fun onFiltersChange(filters: SearchFilters) {
+        val normalized = filters.normalized()
+        searchJob?.cancel()
+        loadMoreJob?.cancel()
+        _uiState.update { it.copy(filters = normalized) }
+        val trimmed = _uiState.value.query.trim()
+        if (!hasActiveSearch(trimmed, normalized)) {
+            _uiState.update { state ->
+                state.copy(
+                    isSearching = false,
+                    results = emptyList(),
+                    source = null,
+                    errorMessage = null,
+                    lastSearchedQuery = "",
+                    isLoadingMore = false,
+                    hasMore = false,
+                    nextOffset = 0,
+                    loadMoreError = null
+                )
+            }
+            return
+        }
         _uiState.update { state ->
             state.copy(
                 isSearching = true,
                 results = emptyList(),
                 source = null,
-                errorMessage = null
+                errorMessage = null,
+                lastSearchedQuery = "",
+                isLoadingMore = false,
+                hasMore = false,
+                nextOffset = 0,
+                loadMoreError = null
             )
         }
+        val activeSort = _uiState.value.sort
         searchJob = viewModelScope.launch {
-            executeSearch(trimmed, sort, forceRefresh = false)
+            executeSearch(trimmed, activeSort, normalized, forceRefresh = false)
         }
+    }
+
+    /** Clears all active filters and refreshes/clears the search accordingly. */
+    fun clearFilters() {
+        onFiltersChange(SearchFilters())
     }
 
     /** Clears the current query and any pending or displayed results. */
@@ -156,22 +237,71 @@ class SearchViewModel(
         onQueryChange("")
     }
 
-    /** Retries the current query immediately, bypassing the repository cache. */
+    /** Retries the current query or filters immediately, bypassing the repository cache. */
     fun retry() {
-        val trimmed = _uiState.value.query.trim()
-        if (trimmed.length < MIN_QUERY_LENGTH) return
+        val state = _uiState.value
+        val trimmed = state.query.trim()
+        val activeFilters = state.filters.normalized()
+        if (!hasActiveSearch(trimmed, activeFilters)) return
         searchJob?.cancel()
-        _uiState.update { state ->
-            state.copy(
+        loadMoreJob?.cancel()
+        _uiState.update { current ->
+            current.copy(
                 isSearching = true,
                 results = emptyList(),
                 source = null,
-                errorMessage = null
+                errorMessage = null,
+                isLoadingMore = false,
+                hasMore = false,
+                nextOffset = 0,
+                loadMoreError = null
             )
         }
-        val activeSort = _uiState.value.sort
         searchJob = viewModelScope.launch {
-            executeSearch(trimmed, activeSort, forceRefresh = true)
+            executeSearch(trimmed, state.sort, activeFilters, forceRefresh = true)
+        }
+    }
+
+    /** Loads the next page of results using the active query, sort, and filters. */
+    fun loadNextPage() {
+        val state = _uiState.value
+        if (state.isSearching || state.isLoadingMore || !state.hasMore) return
+        val trimmed = state.query.trim()
+        val activeFilters = state.filters.normalized()
+        if (!hasActiveSearch(trimmed, activeFilters)) return
+        val offset = state.nextOffset
+        val sort = state.sort
+        _uiState.update { it.copy(isLoadingMore = true, loadMoreError = null) }
+        loadMoreJob = viewModelScope.launch {
+            try {
+                val result = repository.searchGames(
+                    query = trimmed.take(MAX_QUERY_LENGTH),
+                    limit = PAGE_SIZE,
+                    offset = offset,
+                    sort = sort,
+                    filters = activeFilters
+                )
+                _uiState.update { current ->
+                    current.copy(
+                        results = (current.results + result.games).distinctBy { it.id },
+                        source = result.source,
+                        isLoadingMore = false,
+                        hasMore = result.hasMore,
+                        nextOffset = result.nextOffset,
+                        loadMoreError = null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { current ->
+                    current.copy(
+                        isLoadingMore = false,
+                        loadMoreError = e.message?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: DEFAULT_SEARCH_ERROR
+                    )
+                }
+            }
         }
     }
 
@@ -217,20 +347,28 @@ class SearchViewModel(
     private suspend fun executeSearch(
         query: String,
         sort: SearchSort,
+        filters: SearchFilters,
         forceRefresh: Boolean
     ) {
         _uiState.update { state ->
             state.copy(
                 isSearching = true,
                 errorMessage = null,
-                lastSearchedQuery = query
+                lastSearchedQuery = query,
+                isLoadingMore = false,
+                hasMore = false,
+                nextOffset = 0,
+                loadMoreError = null
             )
         }
         val boundedQuery = query.take(MAX_QUERY_LENGTH)
         try {
             val result = repository.searchGames(
                 query = boundedQuery,
+                limit = PAGE_SIZE,
+                offset = 0,
                 sort = sort,
+                filters = filters,
                 forceRefresh = forceRefresh
             )
             _uiState.update { state ->
@@ -239,7 +377,11 @@ class SearchViewModel(
                     results = result.games,
                     source = result.source,
                     errorMessage = null,
-                    lastSearchedQuery = query
+                    lastSearchedQuery = query,
+                    isLoadingMore = false,
+                    hasMore = result.hasMore,
+                    nextOffset = result.nextOffset,
+                    loadMoreError = null
                 )
             }
         } catch (e: CancellationException) {
@@ -252,7 +394,11 @@ class SearchViewModel(
                     source = null,
                     errorMessage = e.message?.trim()?.takeIf { it.isNotEmpty() }
                         ?: DEFAULT_SEARCH_ERROR,
-                    lastSearchedQuery = query
+                    lastSearchedQuery = query,
+                    isLoadingMore = false,
+                    hasMore = false,
+                    nextOffset = 0,
+                    loadMoreError = null
                 )
             }
         }
@@ -262,6 +408,7 @@ class SearchViewModel(
         const val DEFAULT_DEBOUNCE_MILLIS = 350L
         const val MIN_QUERY_LENGTH = 2
         const val MAX_QUERY_LENGTH = 120
+        const val PAGE_SIZE = 20
 
         private const val DEFAULT_SEARCH_ERROR =
             "Unable to search games. Check your connection and try again."

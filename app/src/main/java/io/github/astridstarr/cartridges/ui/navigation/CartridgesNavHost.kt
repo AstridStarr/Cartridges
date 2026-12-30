@@ -54,6 +54,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.di.AppContainer
+import io.github.astridstarr.cartridges.domain.model.HomeSection
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
+import io.github.astridstarr.cartridges.ui.browse.BrowseRoute
 import io.github.astridstarr.cartridges.ui.detail.GameDetailRoute
 import io.github.astridstarr.cartridges.ui.home.HomeRoute
 import io.github.astridstarr.cartridges.ui.library.LibraryRoute
@@ -72,6 +75,37 @@ sealed class CartridgesDestination(val route: String) {
     data object GameDetail : CartridgesDestination("game/{gameId}") {
         fun createRoute(gameId: String): String = "game/${Uri.encode(gameId)}"
         const val ARG_GAME_ID = "gameId"
+    }
+    data object Browse : CartridgesDestination(
+        "browse?title={title}&section={section}&genre={genre}&platform={platform}&company={company}"
+    ) {
+        fun createRoute(
+            title: String,
+            section: HomeSection? = null,
+            genre: String? = null,
+            platform: String? = null,
+            company: String? = null
+        ): String = buildString {
+            append("browse?title=").append(Uri.encode(title))
+            if (section != null) {
+                append("&section=").append(Uri.encode(section.apiValue))
+            }
+            if (genre != null) {
+                append("&genre=").append(Uri.encode(genre))
+            }
+            if (platform != null) {
+                append("&platform=").append(Uri.encode(platform))
+            }
+            if (company != null) {
+                append("&company=").append(Uri.encode(company))
+            }
+        }
+
+        const val ARG_TITLE = "title"
+        const val ARG_SECTION = "section"
+        const val ARG_GENRE = "genre"
+        const val ARG_PLATFORM = "platform"
+        const val ARG_COMPANY = "company"
     }
 }
 
@@ -112,6 +146,18 @@ fun CartridgesApp(
     val openSettings = remember(navController) {
         {
             navController.navigate(CartridgesDestination.Settings.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+    val expandSection = remember(navController) {
+        { section: HomeSection ->
+            navController.navigate(
+                CartridgesDestination.Browse.createRoute(
+                    title = section.displayName,
+                    section = section
+                )
+            ) {
                 launchSingleTop = true
             }
         }
@@ -194,7 +240,8 @@ fun CartridgesApp(
                 MainTabShell(
                     container = container,
                     onOpenSettings = openSettings,
-                    onOpenGame = openGameDetail
+                    onOpenGame = openGameDetail,
+                    onExpandSection = expandSection
                 )
             }
             composable(route = CartridgesDestination.Settings.route) {
@@ -236,6 +283,64 @@ fun CartridgesApp(
                     )
                 }
             }
+            composable(
+                route = CartridgesDestination.Browse.route,
+                arguments = listOf(
+                    navArgument(CartridgesDestination.Browse.ARG_TITLE) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(CartridgesDestination.Browse.ARG_SECTION) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(CartridgesDestination.Browse.ARG_GENRE) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(CartridgesDestination.Browse.ARG_PLATFORM) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(CartridgesDestination.Browse.ARG_COMPANY) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
+            ) { backStackEntry ->
+                val args = backStackEntry.arguments
+                val title = args
+                    ?.getString(CartridgesDestination.Browse.ARG_TITLE)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.browse_title)
+                val section = HomeSection.fromApiValue(
+                    args?.getString(CartridgesDestination.Browse.ARG_SECTION)
+                )
+                val filters = SearchFilters(
+                    genreName = args?.getString(CartridgesDestination.Browse.ARG_GENRE),
+                    platformName = args?.getString(CartridgesDestination.Browse.ARG_PLATFORM),
+                    companyName = args?.getString(CartridgesDestination.Browse.ARG_COMPANY)
+                ).normalized()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    BrowseRoute(
+                        repository = container.libraryRepository,
+                        title = title,
+                        section = section,
+                        filters = filters,
+                        onBack = onBack,
+                        onOpenGame = openGameDetail,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
         }
     }
 }
@@ -245,7 +350,8 @@ fun CartridgesApp(
 private fun MainTabShell(
     container: AppContainer,
     onOpenSettings: () -> Unit,
-    onOpenGame: (String) -> Unit
+    onOpenGame: (String) -> Unit,
+    onExpandSection: (HomeSection) -> Unit
 ) {
     var selectedTabName by rememberSaveable { mutableStateOf(RootTab.HOME.name) }
     val selectedTab = RootTab.entries.firstOrNull { it.name == selectedTabName } ?: RootTab.HOME
@@ -330,6 +436,7 @@ private fun MainTabShell(
                             repository = container.libraryRepository,
                             onOpenSettings = onOpenSettings,
                             onOpenGame = onOpenGame,
+                            onExpandSection = onExpandSection,
                             modifier = Modifier.fillMaxSize()
                         )
 

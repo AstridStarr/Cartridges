@@ -83,6 +83,7 @@ data class ProxyIgdbGameDto(
     @SerialName("similar_games")
     @Serializable(with = FlexibleRelatedGameListSerializer::class)
     val similarGames: List<ProxyIgdbRelatedGameDto> = emptyList(),
+    @SerialName("game_type") val gameType: Int? = null,
     val url: String? = null
 )
 
@@ -127,7 +128,8 @@ data class ProxyIgdbSearchResponse(
     val total: Int? = null,
     val limit: Int? = null,
     val offset: Int? = null,
-    @SerialName("has_more") val hasMore: Boolean? = null
+    @SerialName("has_more") val hasMore: Boolean? = null,
+    @SerialName("next_offset") val nextOffset: Int? = null
 )
 
 data class ProxyIgdbHomeResponse(

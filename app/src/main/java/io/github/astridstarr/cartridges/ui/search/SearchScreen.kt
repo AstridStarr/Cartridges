@@ -2,58 +2,68 @@
 
 package io.github.astridstarr.cartridges.ui.search
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import io.github.astridstarr.cartridges.ui.theme.pressScale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.TopAppBar
@@ -61,27 +71,33 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
+import androidx.compose.ui.text.input.KeyboardType
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
+import io.github.astridstarr.cartridges.domain.model.IgdbFilterCatalog
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
-import io.github.astridstarr.cartridges.domain.model.MetadataSource
 import io.github.astridstarr.cartridges.domain.model.SearchSort
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun SearchRoute(
@@ -105,6 +121,9 @@ fun SearchRoute(
         onRetry = viewModel::retry,
         onAddToLibrary = viewModel::addToLibrary,
         onMessageShown = viewModel::consumeMessage,
+        onFiltersChange = viewModel::onFiltersChange,
+        onClearFilters = viewModel::clearFilters,
+        onLoadMore = viewModel::loadNextPage,
         onOpenSettings = onOpenSettings,
         onOpenGame = onOpenGame,
         modifier = modifier
@@ -124,10 +143,14 @@ fun SearchScreen(
     onMessageShown: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
+    onFiltersChange: (SearchFilters) -> Unit = {},
+    onClearFilters: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var showFilters by remember { mutableStateOf(false) }
 
     LaunchedEffect(messageEvent?.first) {
         if (messageEvent != null) {
@@ -165,32 +188,50 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            SearchField(
-                query = state.query,
-                isSearching = state.isSearching,
-                onQueryChange = onQueryChange,
-                onClearQuery = onClearQuery,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SearchField(
+                    query = state.query,
+                    isSearching = state.isSearching,
+                    onQueryChange = onQueryChange,
+                    onClearQuery = onClearQuery,
+                    modifier = Modifier.weight(1f)
+                )
+                BadgedBox(
+                    badge = {
+                        if (!state.filters.isEmpty) {
+                            Badge {
+                                Text(state.filters.activeFilterCount.toString())
+                            }
+                        }
+                    }
+                ) {
+                    if (!state.filters.isEmpty) {
+                        FilledTonalIconButton(onClick = { showFilters = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = stringResource(R.string.search_filters)
+                            )
+                        }
+                    } else {
+                        OutlinedIconButton(onClick = { showFilters = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = stringResource(R.string.search_filters)
+                            )
+                        }
+                    }
+                }
+            }
             SearchSortRow(
                 selectedSort = state.sort,
                 onSortChange = onSortChange
             )
-
-            AnimatedVisibility(
-                visible = state.source != null,
-                enter = fadeIn(tween(200, easing = EmphasizedDecelerateEasing)) +
-                    expandVertically(tween(240, easing = EmphasizedDecelerateEasing)),
-                exit = fadeOut(tween(120, easing = EmphasizedAccelerateEasing)) +
-                    shrinkVertically(tween(180, easing = EmphasizedAccelerateEasing))
-            ) {
-                state.source?.let { source ->
-                    TierIndicator(
-                        source = source,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
-                }
-            }
 
             Box(
                 modifier = Modifier
@@ -216,17 +257,41 @@ fun SearchScreen(
                             message = state.errorMessage.orEmpty(),
                             onRetry = onRetry
                         )
-                        3 -> SearchNoResultsState(query = state.lastSearchedQuery)
+                        3 -> SearchNoResultsState(
+                            query = state.lastSearchedQuery,
+                            hasActiveFilters = !state.filters.isEmpty,
+                            onClearFilters = onClearFilters
+                        )
                         else -> SearchResultsList(
                             results = state.results,
                             isSaved = state::isSaved,
                             isAdding = state::isAdding,
                             onAddToLibrary = onAddToLibrary,
-                            onOpenGame = onOpenGame
+                            onOpenGame = onOpenGame,
+                            hasMore = state.hasMore,
+                            isLoadingMore = state.isLoadingMore,
+                            loadMoreError = state.loadMoreError,
+                            onLoadMore = onLoadMore
                         )
                     }
                 }
             }
+        }
+    }
+
+    if (showFilters) {
+        val filterSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showFilters = false },
+            sheetState = filterSheetState
+        ) {
+            FilterBottomSheetContent(
+                initialFilters = state.filters,
+                onApply = { filters ->
+                    showFilters = false
+                    onFiltersChange(filters)
+                }
+            )
         }
     }
 }
@@ -304,35 +369,246 @@ private fun SearchSortRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TierIndicator(
-    source: MetadataSource,
-    modifier: Modifier = Modifier
+private fun FilterBottomSheetContent(
+    initialFilters: SearchFilters,
+    onApply: (SearchFilters) -> Unit
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val normalizedInitial = remember(initialFilters) { initialFilters.normalized() }
+    var platformIds by remember(normalizedInitial) { mutableStateOf(normalizedInitial.platformIds) }
+    var genreIds by remember(normalizedInitial) { mutableStateOf(normalizedInitial.genreIds) }
+    var yearFromText by remember(normalizedInitial) {
+        mutableStateOf(normalizedInitial.yearFrom?.toString().orEmpty())
+    }
+    var yearToText by remember(normalizedInitial) {
+        mutableStateOf(normalizedInitial.yearTo?.toString().orEmpty())
+    }
+    var minRating by remember(normalizedInitial) { mutableStateOf(normalizedInitial.minRating) }
+    var namesCleared by remember(normalizedInitial) { mutableStateOf(false) }
+
+    val parsedFrom = yearFromText.toIntOrNull()
+    val parsedTo = yearToText.toIntOrNull()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
     ) {
+        Text(
+            text = stringResource(R.string.search_filters),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 8.dp)
+        )
+        HorizontalDivider()
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            FilterSection(title = stringResource(R.string.search_filter_platforms)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IgdbFilterCatalog.platforms.forEach { option ->
+                        FilterChip(
+                            selected = option.id in platformIds,
+                            onClick = {
+                                platformIds = if (option.id in platformIds) {
+                                    platformIds - option.id
+                                } else {
+                                    platformIds + option.id
+                                }
+                            },
+                            label = { Text(option.name) }
+                        )
+                    }
+                }
+            }
+
+            FilterSection(title = stringResource(R.string.search_filter_genres)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IgdbFilterCatalog.genres.forEach { option ->
+                        FilterChip(
+                            selected = option.id in genreIds,
+                            onClick = {
+                                genreIds = if (option.id in genreIds) {
+                                    genreIds - option.id
+                                } else {
+                                    genreIds + option.id
+                                }
+                            },
+                            label = { Text(option.name) }
+                        )
+                    }
+                }
+            }
+
+            FilterSection(title = stringResource(R.string.search_filter_release_period)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val periods = listOf(
+                        Triple(
+                            stringResource(R.string.search_filter_release_any),
+                            null as Int?,
+                            null as Int?
+                        ),
+                        Triple(
+                            stringResource(R.string.search_filter_release_2020_plus),
+                            2020,
+                            null
+                        ),
+                        Triple(
+                            stringResource(R.string.search_filter_release_2010_2019),
+                            2010,
+                            2019
+                        ),
+                        Triple(
+                            stringResource(R.string.search_filter_release_2000_2009),
+                            2000,
+                            2009
+                        ),
+                        Triple(
+                            stringResource(R.string.search_filter_release_pre_2000),
+                            null,
+                            1999
+                        )
+                    )
+                    periods.forEach { (label, from, to) ->
+                        FilterChip(
+                            selected = parsedFrom == from && parsedTo == to,
+                            onClick = {
+                                yearFromText = from?.toString().orEmpty()
+                                yearToText = to?.toString().orEmpty()
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = yearFromText,
+                        onValueChange = { value ->
+                            if (value.length <= 4 && value.all { it.isDigit() }) {
+                                yearFromText = value
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.search_filter_year_from)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OutlinedTextField(
+                        value = yearToText,
+                        onValueChange = { value ->
+                            if (value.length <= 4 && value.all { it.isDigit() }) {
+                                yearToText = value
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.search_filter_year_to)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                }
+            }
+
+            FilterSection(title = stringResource(R.string.search_filter_min_rating)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val ratingOptions = listOf(
+                        null to stringResource(R.string.search_filter_rating_any),
+                        70 to "70+",
+                        80 to "80+",
+                        90 to "90+"
+                    )
+                    ratingOptions.forEach { (rating, label) ->
+                        FilterChip(
+                            selected = minRating == rating,
+                            onClick = { minRating = rating },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider()
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .navigationBarsPadding(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Filled.Cloud,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(
-                    R.string.search_tier_indicator,
-                    source.displayName
-                ),
-                style = MaterialTheme.typography.labelMedium
-            )
+            OutlinedButton(
+                onClick = {
+                    platformIds = emptySet()
+                    genreIds = emptySet()
+                    yearFromText = ""
+                    yearToText = ""
+                    minRating = null
+                    namesCleared = true
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.search_filter_reset))
+            }
+            Button(
+                onClick = {
+                    onApply(
+                        SearchFilters(
+                            platformIds = platformIds,
+                            genreIds = genreIds,
+                            platformName = if (namesCleared) null else normalizedInitial.platformName,
+                            genreName = if (namesCleared) null else normalizedInitial.genreName,
+                            companyName = if (namesCleared) null else normalizedInitial.companyName,
+                            yearFrom = yearFromText.toIntOrNull(),
+                            yearTo = yearToText.toIntOrNull(),
+                            minRating = minRating
+                        ).normalized()
+                    )
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(stringResource(R.string.search_filter_apply))
+            }
         }
+    }
+}
+
+@Composable
+private fun FilterSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        content()
     }
 }
 
@@ -342,9 +618,42 @@ private fun SearchResultsList(
     isSaved: (String) -> Boolean,
     isAdding: (String) -> Boolean,
     onAddToLibrary: (Game) -> Unit,
-    onOpenGame: (String) -> Unit
+    onOpenGame: (String) -> Unit,
+    hasMore: Boolean,
+    isLoadingMore: Boolean,
+    loadMoreError: String?,
+    onLoadMore: () -> Unit
 ) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(
+        listState,
+        results.size,
+        hasMore,
+        isLoadingMore,
+        loadMoreError
+    ) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val total = layout.totalItemsCount
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total to lastVisible
+        }
+            .distinctUntilChanged()
+            .collect { (total, lastVisible) ->
+                if (hasMore &&
+                    !isLoadingMore &&
+                    loadMoreError == null &&
+                    total > 0 &&
+                    lastVisible >= total - 5
+                ) {
+                    onLoadMore()
+                }
+            }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -361,6 +670,59 @@ private fun SearchResultsList(
                 onAddToLibrary = { onAddToLibrary(game) },
                 modifier = Modifier.animateItem()
             )
+        }
+        if (isLoadingMore || loadMoreError != null) {
+            item(key = "search_load_more_footer") {
+                SearchLoadMoreFooter(
+                    isLoadingMore = isLoadingMore,
+                    errorMessage = loadMoreError,
+                    onRetry = onLoadMore
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchLoadMoreFooter(
+    isLoadingMore: Boolean,
+    errorMessage: String?,
+    onRetry: () -> Unit
+) {
+    if (isLoadingMore) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.search_loading_more),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    } else if (errorMessage != null) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+            TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.search_load_more_retry))
+            }
         }
     }
 }
@@ -527,7 +889,16 @@ private fun SearchInitialPrompt() {
 }
 
 @Composable
-private fun SearchNoResultsState(query: String) {
+private fun SearchNoResultsState(
+    query: String,
+    hasActiveFilters: Boolean,
+    onClearFilters: () -> Unit
+) {
+    val body = if (query.isBlank()) {
+        stringResource(R.string.search_no_results_filters_body)
+    } else {
+        stringResource(R.string.search_no_results_body, query)
+    }
     CenteredStatusState(
         icon = {
             Icon(
@@ -537,7 +908,16 @@ private fun SearchNoResultsState(query: String) {
             )
         },
         title = stringResource(R.string.search_no_results_title),
-        body = stringResource(R.string.search_no_results_body, query)
+        body = body,
+        action = if (hasActiveFilters) {
+            {
+                TextButton(onClick = onClearFilters) {
+                    Text(stringResource(R.string.search_clear_filters))
+                }
+            }
+        } else {
+            null
+        }
     )
 }
 

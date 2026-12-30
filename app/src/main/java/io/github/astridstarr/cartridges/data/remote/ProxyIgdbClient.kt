@@ -3,7 +3,10 @@
 package io.github.astridstarr.cartridges.data.remote
 
 import io.github.astridstarr.cartridges.BuildConfig
+import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
+import io.github.astridstarr.cartridges.domain.model.HomeSection
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -43,7 +46,8 @@ class ProxyIgdbClient(
         limit: Int = DEFAULT_LIMIT,
         offset: Int = DEFAULT_OFFSET,
         sort: SearchSort = SearchSort.RELEVANT,
-        includeNsfw: Boolean = false
+        includeNsfw: Boolean = false,
+        filters: SearchFilters = SearchFilters()
     ): ProxyIgdbSearchResponse {
         require(limit >= 1) { "limit must be at least 1" }
         require(offset >= 0) { "offset must not be negative" }
@@ -51,16 +55,70 @@ class ProxyIgdbClient(
         val normalizedQuery = query.trim()
             .replace(WHITESPACE_REGEX, " ")
             .take(MAX_QUERY_LENGTH)
-        val url = endpointUrl("search").newBuilder()
-            .addQueryParameter("q", normalizedQuery)
-            .addQueryParameter("limit", limit.toString())
-            .addQueryParameter("offset", offset.toString())
-            .addQueryParameter("sort", sort.apiValue)
-            .addQueryParameter("nsfw", if (includeNsfw) "1" else "0")
-            .build()
+        val normalizedFilters = filters.normalized()
+        val url = endpointUrl("search").newBuilder().apply {
+            if (normalizedQuery.isNotEmpty()) {
+                addQueryParameter("q", normalizedQuery)
+            }
+            addQueryParameter("limit", limit.toString())
+            addQueryParameter("offset", offset.toString())
+            addQueryParameter("sort", sort.apiValue)
+            addQueryParameter("nsfw", if (includeNsfw) "1" else "0")
+            addFilterQueryParameters(normalizedFilters)
+        }.build()
 
         val payload = executeGet(url) ?: return ProxyIgdbSearchResponse()
         return parseJson(payload) { parseSearchResponse(it) }
+    }
+
+    /**
+     * Fetches a paginated browse page from `GET /browse`, optionally scoped to
+     * a Home section and/or search filters.
+     */
+    suspend fun browse(
+        section: HomeSection? = null,
+        filters: SearchFilters = SearchFilters(),
+        limit: Int = DEFAULT_LIMIT,
+        offset: Int = DEFAULT_OFFSET,
+        sort: BrowseSort = BrowseSort.POPULAR,
+        includeNsfw: Boolean = false
+    ): ProxyIgdbSearchResponse {
+        require(limit >= 1) { "limit must be at least 1" }
+        require(offset >= 0) { "offset must not be negative" }
+
+        val normalizedFilters = filters.normalized()
+        val url = endpointUrl("browse").newBuilder().apply {
+            section?.let { addQueryParameter("section", it.apiValue) }
+            addQueryParameter("limit", limit.toString())
+            addQueryParameter("offset", offset.toString())
+            addQueryParameter("sort", sort.apiValue)
+            addQueryParameter("nsfw", if (includeNsfw) "1" else "0")
+            addFilterQueryParameters(normalizedFilters)
+        }.build()
+
+        val payload = executeGet(url) ?: return ProxyIgdbSearchResponse()
+        return parseJson(payload) { parseSearchResponse(it) }
+    }
+
+    private fun HttpUrl.Builder.addFilterQueryParameters(filters: SearchFilters) {
+        if (filters.platformIds.isNotEmpty()) {
+            addQueryParameter(
+                "platforms",
+                filters.platformIds.sorted().joinToString(",")
+            )
+        }
+        if (filters.genreIds.isNotEmpty()) {
+            addQueryParameter(
+                "genres",
+                filters.genreIds.sorted().joinToString(",")
+            )
+        }
+        filters.platformName?.let { addQueryParameter("platform", it) }
+        filters.genreName?.let { addQueryParameter("genre", it) }
+        filters.companyName?.let { addQueryParameter("company", it) }
+        filters.yearFrom?.let { addQueryParameter("year_from", it.toString()) }
+        filters.yearTo?.let { addQueryParameter("year_to", it.toString()) }
+        filters.minRating?.let { addQueryParameter("min_rating", it.toString()) }
     }
 
     /**
@@ -176,7 +234,7 @@ class ProxyIgdbClient(
     internal fun parseSearchResponse(element: JsonElement): ProxyIgdbSearchResponse {
         return when (element) {
             is JsonArray -> ProxyIgdbSearchResponse(
-                results = element.mapNotNull(::decodeGameOrNull)
+                results = element.mapNotNull(::decodeGameOrNull).filter { it.isMainGame() }
             )
             is JsonObject -> {
                 val listElement = SEARCH_LIST_KEYS
@@ -185,12 +243,14 @@ class ProxyIgdbClient(
                     .firstOrNull { it is JsonArray }
                 if (listElement is JsonArray) {
                     ProxyIgdbSearchResponse(
-                        results = listElement.mapNotNull(::decodeGameOrNull),
+                        results = listElement.mapNotNull(::decodeGameOrNull)
+                            .filter { it.isMainGame() },
                         total = (element["total"] ?: element["count"])?.intValue(),
                         limit = element["limit"]?.intValue(),
                         offset = element["offset"]?.intValue(),
                         hasMore = (element["has_more"] ?: element["hasMore"])?.stringOrNull()
-                            ?.equals("true", ignoreCase = true)
+                            ?.equals("true", ignoreCase = true),
+                        nextOffset = (element["next_offset"] ?: element["nextOffset"])?.intValue()
                     )
                 } else {
                     ProxyIgdbSearchResponse()
@@ -207,7 +267,7 @@ class ProxyIgdbClient(
                 .mapNotNull { obj[it] as? JsonArray }
                 .firstOrNull()
                 ?: return emptyList()
-            return array.mapNotNull(::decodeGameOrNull)
+            return array.mapNotNull(::decodeGameOrNull).filter { it.isMainGame() }
         }
         return ProxyIgdbHomeResponse(
             trending = listFor("trending"),
@@ -256,6 +316,9 @@ class ProxyIgdbClient(
         }.getOrNull()
     }
 
+    private fun ProxyIgdbGameDto.isMainGame(): Boolean =
+        gameType == null || gameType in MAIN_GAME_TYPES
+
     private data class HttpPayload(val statusCode: Int, val body: String)
 
     companion object {
@@ -268,6 +331,7 @@ class ProxyIgdbClient(
         private val WHITESPACE_REGEX = Regex("\\s+")
 
         private val SEARCH_LIST_KEYS = listOf("results", "games", "data", "items")
+        private val MAIN_GAME_TYPES = setOf(0, 8, 9, 10)
 
         val defaultJson: Json = Json {
             ignoreUnknownKeys = true

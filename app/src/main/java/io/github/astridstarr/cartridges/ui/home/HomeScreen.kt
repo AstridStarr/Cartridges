@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -25,7 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideogameAsset
@@ -65,6 +68,7 @@ import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
 import io.github.astridstarr.cartridges.domain.model.HomeGameRef
+import io.github.astridstarr.cartridges.domain.model.HomeSection
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -73,6 +77,7 @@ fun HomeRoute(
     repository: LibraryRepository,
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
+    onExpandSection: (HomeSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val viewModel: HomeViewModel = viewModel(
@@ -88,6 +93,7 @@ fun HomeRoute(
         onOpenSettings = onOpenSettings,
         onRefresh = viewModel::refresh,
         onOpenGame = onOpenGame,
+        onExpandSection = onExpandSection,
         modifier = modifier
     )
 }
@@ -106,6 +112,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     onOpenGame: (String) -> Unit,
+    onExpandSection: (HomeSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -188,6 +195,7 @@ fun HomeScreen(
                             HomeFeed(
                                 feed = feed,
                                 onOpenGame = onOpenGame,
+                                onExpandSection = onExpandSection,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -202,14 +210,19 @@ fun HomeScreen(
 private fun HomeFeed(
     feed: HomeDiscoveryFeed,
     onOpenGame: (String) -> Unit,
+    onExpandSection: (HomeSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sections = remember(feed) {
         listOf(
-            R.string.home_section_trending to feed.trending,
-            R.string.home_section_top_rated to feed.topRated,
-            R.string.home_section_most_anticipated to feed.mostAnticipated
-        ).filter { it.second.isNotEmpty() }
+            Triple(HomeSection.TRENDING, R.string.home_section_trending, feed.trending),
+            Triple(HomeSection.TOP_RATED, R.string.home_section_top_rated, feed.topRated),
+            Triple(
+                HomeSection.MOST_ANTICIPATED,
+                R.string.home_section_most_anticipated,
+                feed.mostAnticipated
+            )
+        ).filter { it.third.isNotEmpty() }
     }
 
     LazyColumn(
@@ -219,12 +232,13 @@ private fun HomeFeed(
     ) {
         items(
             items = sections,
-            key = { (titleRes, _) -> titleRes }
-        ) { (titleRes, games) ->
+            key = { (section, _, _) -> section.name }
+        ) { (section, titleRes, games) ->
             HomeCarouselSection(
                 title = stringResource(titleRes),
                 games = games,
-                onOpenGame = onOpenGame
+                onOpenGame = onOpenGame,
+                onSeeAll = { onExpandSection(section) }
             )
         }
     }
@@ -234,15 +248,38 @@ private fun HomeFeed(
 private fun HomeCarouselSection(
     title: String,
     games: List<HomeGameRef>,
-    onOpenGame: (String) -> Unit
+    onOpenGame: (String) -> Unit,
+    onSeeAll: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onSeeAll)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.home_see_all),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp)

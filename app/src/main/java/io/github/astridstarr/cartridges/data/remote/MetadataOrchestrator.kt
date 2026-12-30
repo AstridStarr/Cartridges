@@ -4,10 +4,13 @@ package io.github.astridstarr.cartridges.data.remote
 
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.preferences.AppSettings
+import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
+import io.github.astridstarr.cartridges.domain.model.HomeSection
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import io.github.astridstarr.cartridges.domain.model.MetadataSource
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -17,7 +20,9 @@ import kotlinx.coroutines.CancellationException
  */
 data class MetadataSearchResult(
     val games: List<Game>,
-    val source: MetadataSource
+    val source: MetadataSource,
+    val hasMore: Boolean = false,
+    val nextOffset: Int = games.size
 )
 
 /**
@@ -86,13 +91,15 @@ class MetadataOrchestrator(
         query: String,
         limit: Int = DEFAULT_SEARCH_LIMIT,
         offset: Int = DEFAULT_SEARCH_OFFSET,
-        sort: SearchSort = SearchSort.RELEVANT
+        sort: SearchSort = SearchSort.RELEVANT,
+        filters: SearchFilters = SearchFilters()
     ): MetadataSearchResult {
         require(limit >= 1) { "limit must be at least 1" }
         require(offset >= 0) { "offset must not be negative" }
 
+        val normalizedFilters = filters.normalized()
         val settings = settingsProvider()
-        if (query.isBlank()) {
+        if (query.isBlank() && normalizedFilters.isEmpty) {
             return MetadataSearchResult(
                 games = emptyList(),
                 source = primarySource(settings.providerMode)
@@ -101,16 +108,92 @@ class MetadataOrchestrator(
 
         return when (settings.providerMode) {
             MetadataProviderMode.DEFAULT_PROXY -> execute(MetadataSource.DEFAULT_PROXY) {
-                defaultProxyClient.search(query, limit, offset, sort, settings.showNsfw)
-                    .results
-                    .map { it.toGame() }
-            }.let { MetadataSearchResult(games = it, source = MetadataSource.DEFAULT_PROXY) }
+                val response = defaultProxyClient.search(
+                    query = query,
+                    limit = limit,
+                    offset = offset,
+                    sort = sort,
+                    includeNsfw = settings.showNsfw,
+                    filters = normalizedFilters
+                )
+                MetadataSearchResult(
+                    games = response.results.map { it.toGame() },
+                    source = MetadataSource.DEFAULT_PROXY,
+                    hasMore = response.hasMore ?: (response.results.size >= limit),
+                    nextOffset = response.nextOffset ?: (offset + response.results.size)
+                )
+            }
 
             MetadataProviderMode.BYOK_IGDB -> {
                 val client = requireDirectIgdbClient(settings)
                 execute(MetadataSource.BYOK_IGDB) {
-                    client.searchGames(query, limit, offset, sort, settings.showNsfw)
-                }.let { MetadataSearchResult(games = it, source = MetadataSource.BYOK_IGDB) }
+                    val response = client.search(
+                        query = query,
+                        limit = limit,
+                        offset = offset,
+                        sort = sort,
+                        includeNsfw = settings.showNsfw,
+                        filters = normalizedFilters
+                    )
+                    MetadataSearchResult(
+                        games = response.results.map { it.toGame() },
+                        source = MetadataSource.BYOK_IGDB,
+                        hasMore = response.hasMore,
+                        nextOffset = response.nextOffset
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun browse(
+        section: HomeSection? = null,
+        filters: SearchFilters = SearchFilters(),
+        limit: Int = DEFAULT_SEARCH_LIMIT,
+        offset: Int = DEFAULT_SEARCH_OFFSET,
+        sort: BrowseSort = BrowseSort.POPULAR
+    ): MetadataSearchResult {
+        require(limit >= 1) { "limit must be at least 1" }
+        require(offset >= 0) { "offset must not be negative" }
+
+        val normalizedFilters = filters.normalized()
+        val settings = settingsProvider()
+        return when (settings.providerMode) {
+            MetadataProviderMode.DEFAULT_PROXY -> execute(MetadataSource.DEFAULT_PROXY) {
+                val response = defaultProxyClient.browse(
+                    section = section,
+                    filters = normalizedFilters,
+                    limit = limit,
+                    offset = offset,
+                    sort = sort,
+                    includeNsfw = settings.showNsfw
+                )
+                MetadataSearchResult(
+                    games = response.results.map { it.toGame() },
+                    source = MetadataSource.DEFAULT_PROXY,
+                    hasMore = response.hasMore ?: (response.results.size >= limit),
+                    nextOffset = response.nextOffset ?: (offset + response.results.size)
+                )
+            }
+
+            MetadataProviderMode.BYOK_IGDB -> {
+                val client = requireDirectIgdbClient(settings)
+                execute(MetadataSource.BYOK_IGDB) {
+                    val response = client.browse(
+                        section = section,
+                        filters = normalizedFilters,
+                        limit = limit,
+                        offset = offset,
+                        sort = sort,
+                        includeNsfw = settings.showNsfw
+                    )
+                    MetadataSearchResult(
+                        games = response.results.map { it.toGame() },
+                        source = MetadataSource.BYOK_IGDB,
+                        hasMore = response.hasMore,
+                        nextOffset = response.nextOffset
+                    )
+                }
             }
         }
     }

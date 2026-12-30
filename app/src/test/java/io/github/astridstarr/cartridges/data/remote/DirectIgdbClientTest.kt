@@ -1,6 +1,10 @@
 package io.github.astridstarr.cartridges.data.remote
 
+import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
+import io.github.astridstarr.cartridges.domain.model.HomeSection
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
+import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -702,13 +706,20 @@ class DirectIgdbClientTest {
         val multiJson = """
             [
               { "name": "popular_ids", "result": [{ "game_id": 200, "value": 99.0 }, { "game_id": 100, "value": 50.0 }] },
-              { "name": "top_rated", "result": [{ "id": 600, "name": "Top Game", "cover": { "image_id": "co6" } }] },
-              { "name": "most_anticipated", "result": [{ "id": 400, "name": "Hyped Game", "cover": { "image_id": "co4" } }] }
+              { "name": "top_rated", "result": [
+                { "id": 600, "name": "Top Game", "cover": { "image_id": "co6" } },
+                { "id": 601, "name": "Top DLC", "cover": { "image_id": "co7" }, "game_type": 1 }
+              ] },
+              { "name": "most_anticipated", "result": [
+                { "id": 400, "name": "Hyped Game", "cover": { "image_id": "co4" } },
+                { "id": 401, "name": "Hyped Expansion", "cover": { "image_id": "co8" }, "game_type": 2 }
+              ] }
             ]
         """.trimIndent()
         val trendingJson = """
             [
               { "id": 100, "name": "Second Trending", "cover": { "image_id": "co1" } },
+              { "id": 201, "name": "Trending DLC", "cover": { "image_id": "co3" }, "game_type": 1 },
               { "id": 200, "name": "First Trending", "cover": { "image_id": "co2" } }
             ]
         """.trimIndent()
@@ -733,7 +744,14 @@ class DirectIgdbClientTest {
         val trendingBody = interceptor.requests.first { it.url.encodedPath == "/v4/games" }.bodyText()
         assertFalse(trendingBody.contains("fields fields"))
         assertFalse(trendingBody.contains(";;"))
-        assertTrue(trendingBody.contains("where id = (200,100) & cover != null & (themes = null | themes != (42));"))
+        assertTrue(
+            multiBody.contains("game_type = (0,8,9,10) & version_parent = null")
+        )
+        assertTrue(
+            trendingBody.contains(
+                "where id = (200,100) & cover != null & game_type = (0,8,9,10) & version_parent = null & (themes = null | themes != (42));"
+            )
+        )
 
         assertEquals(listOf(200L, 100L), feed.trending.map { it.id })
         assertEquals("Top Game", feed.topRated.single().name)
@@ -853,6 +871,181 @@ class DirectIgdbClientTest {
 
         val results = client.search("game").results
         assertEquals(listOf(2L), results.map { it.id })
+    }
+
+    @Test
+    fun searchWithFiltersBuildsClausesAndExcludesNonMainGames() = runBlocking {
+        val searchJson = """
+            [
+              { "id": 1, "name": "Elden Ring", "game_type": 0 },
+              { "id": 2, "name": "Elden Ring DLC", "game_type": 1 },
+              { "id": 3, "name": "Elden Ring Old Version", "game_type": 0, "version_parent": 99 },
+              { "id": 4, "name": "Elden Ring Remake", "game_type": 8 }
+            ]
+        """.trimIndent()
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                "/v4/games" -> 200 to searchJson
+                else -> 404 to "unexpected"
+            }
+        }
+        val client = clientWith(interceptor)
+
+        val response = client.search(
+            query = "Elden Ring",
+            limit = 10,
+            offset = 0,
+            sort = SearchSort.RELEVANT,
+            includeNsfw = false,
+            filters = SearchFilters(
+                platformIds = setOf(167, 6),
+                genreIds = setOf(12),
+                platformName = "PC",
+                genreName = "RPG",
+                companyName = "FromSoftware",
+                yearFrom = 2020,
+                yearTo = 2024,
+                minRating = 80
+            )
+        )
+
+        val body = interceptor.requests.first { it.url.encodedPath == "/v4/games" }.bodyText()
+        assertTrue(
+            body.contains(
+                """where game_type = (0,8,9,10) & version_parent = null & platforms = (6,167) & genres = (12) & platforms.name ~ "PC" & genres.name ~ "RPG" & involved_companies.company.name ~ "FromSoftware" & first_release_date >= 1577836800 & first_release_date <= 1735689599 & total_rating >= 80 & (themes = null | themes != (42));"""
+            )
+        )
+        assertEquals(setOf(1L, 4L), response.results.map { it.id }.toSet())
+        assertTrue(response.results.none { it.id == 2L || it.id == 3L })
+    }
+
+    @Test
+    fun filterOnlySearchPaginatesWithApicalypseFilters() = runBlocking {
+        val page1 = """
+            [
+              { "id": 1, "name": "Game One", "game_type": 0, "total_rating_count": 100 },
+              { "id": 2, "name": "Game Two", "game_type": 8, "total_rating_count": 90 },
+              { "id": 3, "name": "Game Three", "game_type": 9, "total_rating_count": 80 }
+            ]
+        """.trimIndent()
+        val page2 = """
+            [
+              { "id": 4, "name": "Game Four", "game_type": 10, "total_rating_count": 70 }
+            ]
+        """.trimIndent()
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                "/v4/games" -> {
+                    if (request.bodyText().contains("offset 2;")) 200 to page2 else 200 to page1
+                }
+                else -> 404 to "unexpected"
+            }
+        }
+        val client = clientWith(interceptor)
+        val filters = SearchFilters(
+            platformIds = setOf(6),
+            genreIds = setOf(12),
+            yearFrom = 2020,
+            minRating = 80
+        )
+
+        val first = client.search(
+            query = "",
+            limit = 2,
+            offset = 0,
+            sort = SearchSort.NEWEST,
+            filters = filters
+        )
+        val second = client.search(
+            query = "",
+            limit = 2,
+            offset = 2,
+            sort = SearchSort.NEWEST,
+            filters = filters
+        )
+
+        val gameRequests = interceptor.requests.filter { it.url.encodedPath == "/v4/games" }
+        val firstBody = gameRequests[0].bodyText()
+        assertFalse(firstBody.contains("search \""))
+        assertTrue(
+            firstBody.contains(
+                "where game_type = (0,8,9,10) & version_parent = null & platforms = (6) & genres = (12) & first_release_date >= 1577836800 & total_rating >= 80 & (themes = null | themes != (42));"
+            )
+        )
+        assertTrue(firstBody.contains("sort first_release_date desc;"))
+        assertTrue(firstBody.contains("limit 3;"))
+        assertTrue(firstBody.contains("offset 0;"))
+
+        assertEquals(listOf(1L, 2L), first.results.map { it.id })
+        assertTrue(first.hasMore)
+        assertEquals(2, first.nextOffset)
+
+        assertTrue(gameRequests[1].bodyText().contains("offset 2;"))
+        assertEquals(listOf(4L), second.results.map { it.id })
+        assertFalse(second.hasMore)
+        assertEquals(4, second.nextOffset)
+    }
+
+    @Test
+    fun browseTopRatedPaginatesWithMainGameWhereClause() = runBlocking {
+        val page1 = """
+            [
+              { "id": 1, "name": "Top One", "game_type": 0, "total_rating": 90 },
+              { "id": 2, "name": "Top Two", "game_type": 0, "total_rating": 85 },
+              { "id": 3, "name": "Top DLC", "game_type": 1, "total_rating": 80 }
+            ]
+        """.trimIndent()
+        val page2 = """
+            [
+              { "id": 4, "name": "Top Remake", "game_type": 8, "total_rating": 70 }
+            ]
+        """.trimIndent()
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                "/v4/games" -> {
+                    if (request.bodyText().contains("offset 2;")) 200 to page2 else 200 to page1
+                }
+                else -> 404 to "unexpected"
+            }
+        }
+        val client = clientWith(interceptor)
+
+        val first = client.browse(
+            section = HomeSection.TOP_RATED,
+            limit = 2,
+            offset = 0,
+            sort = BrowseSort.POPULAR
+        )
+        val second = client.browse(
+            section = HomeSection.TOP_RATED,
+            limit = 2,
+            offset = 2,
+            sort = BrowseSort.POPULAR
+        )
+
+        val gameRequests = interceptor.requests.filter { it.url.encodedPath == "/v4/games" }
+        val firstBody = gameRequests[0].bodyText()
+        assertTrue(
+            firstBody.contains(
+                "where game_type = (0,8,9,10) & version_parent = null & (themes = null | themes != (42));"
+            )
+        )
+        assertTrue(firstBody.contains("sort total_rating desc;"))
+        assertTrue(firstBody.contains("limit 3;"))
+        assertTrue(firstBody.contains("offset 0;"))
+        assertTrue(firstBody.contains("cover.image_id"))
+
+        assertEquals(listOf(1L, 2L), first.results.map { it.id })
+        assertTrue(first.hasMore)
+        assertEquals(2, first.nextOffset)
+
+        assertTrue(gameRequests[1].bodyText().contains("offset 2;"))
+        assertEquals(listOf(4L), second.results.map { it.id })
+        assertFalse(second.hasMore)
+        assertEquals(4, second.nextOffset)
     }
 
     private fun clientWith(

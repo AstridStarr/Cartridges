@@ -1,6 +1,9 @@
 package io.github.astridstarr.cartridges.data.remote
 
+import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
+import io.github.astridstarr.cartridges.domain.model.HomeSection
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -371,6 +374,145 @@ class ProxyIgdbClientTest {
         assertEquals("Top One", feed.topRated.single().name)
         assertEquals("Hype One", feed.mostAnticipated.single().name)
         assertEquals(1735000000L, feed.generatedAtEpochSec)
+    }
+
+    @Test
+    fun searchAppendsFilterParametersAndOmitsBlankQuery() = runBlocking {
+        val interceptor = RecordingInterceptor {
+            200 to """
+                {
+                  "results": [],
+                  "total": 0,
+                  "limit": 20,
+                  "offset": 0,
+                  "has_more": false,
+                  "next_offset": 20
+                }
+            """.trimIndent()
+        }
+        val client = clientWith(interceptor)
+        val filters = SearchFilters(
+            platformIds = setOf(167, 6),
+            genreIds = setOf(12, 32),
+            platformName = " PC ",
+            genreName = " RPG ",
+            companyName = "FromSoftware",
+            yearFrom = 2020,
+            yearTo = 2024,
+            minRating = 80
+        )
+
+        val response = client.search("elden", filters = filters)
+        client.search("   ", filters = filters)
+
+        val withQuery = interceptor.requests[0].url
+        assertEquals("elden", withQuery.queryParameter("q"))
+        assertEquals("6,167", withQuery.queryParameter("platforms"))
+        assertEquals("12,32", withQuery.queryParameter("genres"))
+        assertEquals("PC", withQuery.queryParameter("platform"))
+        assertEquals("RPG", withQuery.queryParameter("genre"))
+        assertEquals("FromSoftware", withQuery.queryParameter("company"))
+        assertEquals("2020", withQuery.queryParameter("year_from"))
+        assertEquals("2024", withQuery.queryParameter("year_to"))
+        assertEquals("80", withQuery.queryParameter("min_rating"))
+        assertEquals(20, response.nextOffset)
+
+        val withoutQuery = interceptor.requests[1].url
+        assertNull(withoutQuery.queryParameter("q"))
+        assertEquals("6,167", withoutQuery.queryParameter("platforms"))
+        assertEquals("12,32", withoutQuery.queryParameter("genres"))
+    }
+
+    @Test
+    fun browseRequestsSectionTagFiltersAndParsesPagination() = runBlocking {
+        val interceptor = RecordingInterceptor {
+            200 to """
+                {
+                  "results": [
+                    { "id": 1, "name": "Main Game", "game_type": 0 },
+                    { "id": 2, "name": "DLC", "game_type": 1 }
+                  ],
+                  "has_more": true,
+                  "next_offset": 48
+                }
+            """.trimIndent()
+        }
+        val client = clientWith(interceptor)
+
+        val response = client.browse(
+            section = HomeSection.TOP_RATED,
+            filters = SearchFilters(
+                platformName = "PC",
+                genreName = "RPG",
+                companyName = "FromSoftware"
+            ),
+            limit = 24,
+            offset = 24,
+            sort = BrowseSort.RATING,
+            includeNsfw = true
+        )
+
+        val url = interceptor.requests.single().url
+        assertEquals("/browse", url.encodedPath)
+        assertEquals("top_rated", url.queryParameter("section"))
+        assertEquals("24", url.queryParameter("limit"))
+        assertEquals("24", url.queryParameter("offset"))
+        assertEquals("rating", url.queryParameter("sort"))
+        assertEquals("1", url.queryParameter("nsfw"))
+        assertEquals("PC", url.queryParameter("platform"))
+        assertEquals("RPG", url.queryParameter("genre"))
+        assertEquals("FromSoftware", url.queryParameter("company"))
+        assertNull(url.queryParameter("platforms"))
+        assertNull(url.queryParameter("genres"))
+
+        assertEquals(listOf(1L), response.results.map { it.id })
+        assertEquals(true, response.hasMore)
+        assertEquals(48, response.nextOffset)
+    }
+
+    @Test
+    fun searchAndHomeExcludeDlcExpansionAndModGameTypes() = runBlocking {
+        val searchJson = """
+            {
+              "results": [
+                { "id": 1, "name": "Base Game", "game_type": 0 },
+                { "id": 2, "name": "No Type" },
+                { "id": 3, "name": "DLC", "game_type": 1 },
+                { "id": 4, "name": "Expansion", "game_type": 2 },
+                { "id": 5, "name": "Remake", "game_type": 8 },
+                { "id": 6, "name": "Remaster", "game_type": 9 },
+                { "id": 7, "name": "Remastered", "game_type": 10 },
+                { "id": 8, "name": "Mod", "game_type": 5 },
+                { "id": 9, "name": "Bundle", "game_type": 3 },
+                { "id": 10, "name": "Port", "game_type": 11 }
+              ]
+            }
+        """.trimIndent()
+        val homeJson = """
+            {
+              "trending": [
+                { "id": 11, "name": "Main Trend", "game_type": 0 },
+                { "id": 12, "name": "Trend DLC", "game_type": 1 }
+              ],
+              "top_rated": [
+                { "id": 13, "name": "Main Top" },
+                { "id": 14, "name": "Top Expansion", "game_type": 2 }
+              ]
+            }
+        """.trimIndent()
+        val interceptor = RecordingInterceptor { request ->
+            if (request.url.encodedPath == "/search") 200 to searchJson
+            else if (request.url.encodedPath == "/home") 200 to homeJson
+            else 404 to "unexpected"
+        }
+        val client = clientWith(interceptor)
+
+        val search = client.search("game")
+        val feed = client.fetchHomeDiscovery()
+
+        assertEquals(listOf(1L, 2L, 5L, 6L, 7L), search.results.map { it.id })
+        assertEquals(listOf(11L), feed.trending.map { it.id })
+        assertEquals(listOf(13L), feed.topRated.map { it.id })
     }
 
     private fun clientWith(interceptor: RecordingInterceptor): ProxyIgdbClient =

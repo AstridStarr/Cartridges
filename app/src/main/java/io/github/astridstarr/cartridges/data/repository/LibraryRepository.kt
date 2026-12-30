@@ -11,10 +11,13 @@ import io.github.astridstarr.cartridges.data.remote.MetadataOrchestrator
 import io.github.astridstarr.cartridges.data.remote.MetadataSearchResult
 import io.github.astridstarr.cartridges.data.remote.ProtonDbClient
 import io.github.astridstarr.cartridges.data.remote.ProtonDbSummary
+import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
+import io.github.astridstarr.cartridges.domain.model.HomeSection
 import io.github.astridstarr.cartridges.domain.model.LibrarySort
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import io.github.astridstarr.cartridges.domain.rules.filterByStatus
 import io.github.astridstarr.cartridges.domain.rules.sortedForLibrary
@@ -52,11 +55,28 @@ class LibraryRepository(
     private val homeDiscoveryFetcher: suspend (Int) -> HomeDiscoveryFeed =
         { limit -> metadataOrchestrator.fetchHomeDiscovery(limit) },
     private val protonDbFetcher: suspend (steamAppId: Int) -> ProtonDbSummary? =
-        { steamAppId -> protonDbClient.getSummary(steamAppId) }
+        { steamAppId -> protonDbClient.getSummary(steamAppId) },
+    private val filteredMetadataSearcher: (suspend (
+        query: String,
+        limit: Int,
+        offset: Int,
+        sort: SearchSort,
+        filters: SearchFilters
+    ) -> MetadataSearchResult)? = null,
+    private val browseFetcher: suspend (
+        section: HomeSection?,
+        filters: SearchFilters,
+        limit: Int,
+        offset: Int,
+        sort: BrowseSort
+    ) -> MetadataSearchResult = { section, filters, limit, offset, sort ->
+        metadataOrchestrator.browse(section, filters, limit, offset, sort)
+    }
 ) {
     private val cacheLock = Any()
 
     private val searchCache = LinkedHashMap<String, CacheEntry<MetadataSearchResult>>()
+    private val browseCache = LinkedHashMap<String, CacheEntry<MetadataSearchResult>>()
     private val detailCache = LinkedHashMap<String, CacheEntry<MetadataGameResult>>()
     private val metadataCache = LinkedHashMap<String, CacheEntry<Game>>()
     private val homeCache = LinkedHashMap<String, CacheEntry<HomeDiscoveryFeed>>()
@@ -73,6 +93,7 @@ class LibraryRepository(
     fun clearCaches() {
         synchronized(cacheLock) {
             searchCache.clear()
+            browseCache.clear()
             detailCache.clear()
             metadataCache.clear()
             homeCache.clear()
@@ -147,24 +168,64 @@ class LibraryRepository(
         limit: Int = MetadataOrchestrator.DEFAULT_SEARCH_LIMIT,
         offset: Int = MetadataOrchestrator.DEFAULT_SEARCH_OFFSET,
         sort: SearchSort = SearchSort.RELEVANT,
+        filters: SearchFilters = SearchFilters(),
         forceRefresh: Boolean = false
     ): MetadataSearchResult {
         require(limit >= 1) { "limit must be at least 1" }
         require(offset >= 0) { "offset must not be negative" }
 
         val trimmedQuery = query.trim()
-        if (trimmedQuery.isEmpty()) {
+        val normalizedFilters = filters.normalized()
+        if (trimmedQuery.isEmpty() && normalizedFilters.isEmpty) {
             return metadataSearcher(query, limit, offset, sort)
         }
 
-        val key = searchCacheKey(trimmedQuery, limit, offset, sort)
+        val key = searchCacheKey(trimmedQuery, limit, offset, sort, normalizedFilters)
         val now = clock()
         if (!forceRefresh) {
             cacheGet(searchCache, key, now)?.let { return it }
         }
 
-        val result = metadataSearcher(trimmedQuery, limit, offset, sort)
+        val result = when {
+            filteredMetadataSearcher != null ->
+                filteredMetadataSearcher(trimmedQuery, limit, offset, sort, normalizedFilters)
+
+            normalizedFilters.isEmpty ->
+                metadataSearcher(trimmedQuery, limit, offset, sort)
+
+            else -> metadataOrchestrator.search(
+                trimmedQuery,
+                limit,
+                offset,
+                sort,
+                normalizedFilters
+            )
+        }
         cachePut(searchCache, key, result, now, MAX_SEARCH_CACHE_ENTRIES)
+        result.games.forEach { rememberMetadata(it, now) }
+        return result
+    }
+
+    suspend fun browseGames(
+        section: HomeSection? = null,
+        filters: SearchFilters = SearchFilters(),
+        limit: Int = MetadataOrchestrator.DEFAULT_SEARCH_LIMIT,
+        offset: Int = MetadataOrchestrator.DEFAULT_SEARCH_OFFSET,
+        sort: BrowseSort = BrowseSort.POPULAR,
+        forceRefresh: Boolean = false
+    ): MetadataSearchResult {
+        require(limit >= 1) { "limit must be at least 1" }
+        require(offset >= 0) { "offset must not be negative" }
+
+        val normalizedFilters = filters.normalized()
+        val key = browseCacheKey(section, normalizedFilters, limit, offset, sort)
+        val now = clock()
+        if (!forceRefresh) {
+            cacheGet(browseCache, key, now)?.let { return it }
+        }
+
+        val result = browseFetcher(section, normalizedFilters, limit, offset, sort)
+        cachePut(browseCache, key, result, now, MAX_SEARCH_CACHE_ENTRIES)
         result.games.forEach { rememberMetadata(it, now) }
         return result
     }
@@ -557,8 +618,23 @@ class LibraryRepository(
         null
     }
 
-    private fun searchCacheKey(query: String, limit: Int, offset: Int, sort: SearchSort): String =
-        "${query.lowercase()}|$limit|$offset|${sort.apiValue}"
+    private fun searchCacheKey(
+        query: String,
+        limit: Int,
+        offset: Int,
+        sort: SearchSort,
+        filters: SearchFilters
+    ): String =
+        "${query.lowercase()}|$limit|$offset|${sort.apiValue}|${filters.cacheKey()}"
+
+    private fun browseCacheKey(
+        section: HomeSection?,
+        filters: SearchFilters,
+        limit: Int,
+        offset: Int,
+        sort: BrowseSort
+    ): String =
+        "${section?.apiValue.orEmpty()}|$limit|$offset|${sort.apiValue}|${filters.cacheKey()}"
 
     private fun <K, T> cacheGet(
         cache: LinkedHashMap<K, CacheEntry<T>>,

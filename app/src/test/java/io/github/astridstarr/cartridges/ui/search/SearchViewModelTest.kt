@@ -13,6 +13,7 @@ import io.github.astridstarr.cartridges.domain.model.IgdbTimeToBeat
 import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
 import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
 import io.github.astridstarr.cartridges.domain.model.MetadataSource
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -47,6 +48,13 @@ class SearchViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private class TestSetup(
+        filteredSearcher: (suspend (
+            query: String,
+            limit: Int,
+            offset: Int,
+            sort: SearchSort,
+            filters: SearchFilters
+        ) -> MetadataSearchResult)? = null,
         searcher: suspend (String, Int, Int, SearchSort) -> MetadataSearchResult = { _, _, _, _ ->
             MetadataSearchResult(
                 games = emptyList(),
@@ -60,7 +68,8 @@ class SearchViewModelTest {
             metadataOrchestrator = MetadataOrchestrator(
                 settingsProvider = { AppSettings() }
             ),
-            metadataSearcher = searcher
+            metadataSearcher = searcher,
+            filteredMetadataSearcher = filteredSearcher
         )
 
         suspend fun seed(vararg games: Game) {
@@ -410,6 +419,154 @@ class SearchViewModelTest {
             assertEquals(
                 listOf("hollow" to SearchSort.RELEVANT, "hollow" to SearchSort.POPULAR),
                 calls
+            )
+        }
+
+    @Test
+    fun filterOnlySearchRunsImmediatelyAndClearingFiltersRestoresPrompt() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            data class FilterCall(
+                val query: String,
+                val limit: Int,
+                val offset: Int,
+                val filters: SearchFilters
+            )
+            val calls = mutableListOf<FilterCall>()
+            val filters = SearchFilters(
+                platformIds = setOf(6),
+                genreIds = setOf(12)
+            )
+            val setup = TestSetup(
+                filteredSearcher = { query, limit, offset, _, activeFilters ->
+                    calls += FilterCall(query, limit, offset, activeFilters)
+                    MetadataSearchResult(
+                        games = listOf(game(title = "Filtered Result")),
+                        source = MetadataSource.DEFAULT_PROXY
+                    )
+                }
+            )
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            viewModel.onFiltersChange(filters)
+            advanceUntilIdle()
+
+            val filteredState = viewModel.uiState.value
+            assertEquals(filters, filteredState.filters)
+            assertFalse(filteredState.showInitialPrompt)
+            assertFalse(filteredState.showNoResults)
+            assertEquals(listOf("Filtered Result"), filteredState.results.map { it.title })
+            assertEquals(
+                listOf(
+                    FilterCall(
+                        query = "",
+                        limit = SearchViewModel.PAGE_SIZE,
+                        offset = 0,
+                        filters = filters
+                    )
+                ),
+                calls
+            )
+
+            viewModel.clearFilters()
+            advanceUntilIdle()
+
+            val cleared = viewModel.uiState.value
+            assertTrue(cleared.filters.isEmpty)
+            assertTrue(cleared.results.isEmpty())
+            assertTrue(cleared.showInitialPrompt)
+            assertEquals(1, calls.size)
+        }
+
+    @Test
+    fun queryAndFilterSearchPassesBothToFilteredProvider() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val calls = mutableListOf<Pair<String, SearchFilters>>()
+            val filters = SearchFilters(genreIds = setOf(12), minRating = 80)
+            val setup = TestSetup(
+                filteredSearcher = { query, _, _, _, activeFilters ->
+                    calls += query to activeFilters
+                    MetadataSearchResult(
+                        games = listOf(game(title = "Elden Ring")),
+                        source = MetadataSource.DEFAULT_PROXY
+                    )
+                }
+            )
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            viewModel.onFiltersChange(filters)
+            advanceUntilIdle()
+            calls.clear()
+
+            viewModel.onQueryChange("elden")
+            advanceTimeBy(SearchViewModel.DEFAULT_DEBOUNCE_MILLIS - 1)
+            runCurrent()
+            assertTrue(calls.isEmpty())
+
+            advanceTimeBy(1)
+            advanceUntilIdle()
+
+            assertEquals(listOf("elden" to filters), calls)
+            assertEquals(listOf("Elden Ring"), viewModel.uiState.value.results.map { it.title })
+            assertEquals(filters, viewModel.uiState.value.filters)
+        }
+
+    @Test
+    fun loadNextPageAppendsDeduplicatedResults() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val requests = mutableListOf<Pair<Int, Int>>()
+            val setup = TestSetup { _, limit, offset, _ ->
+                requests += limit to offset
+                if (offset == 0) {
+                    MetadataSearchResult(
+                        games = listOf(
+                            game(id = "igdb:1", title = "One"),
+                            game(id = "igdb:2", title = "Two")
+                        ),
+                        source = MetadataSource.DEFAULT_PROXY,
+                        hasMore = true,
+                        nextOffset = 2
+                    )
+                } else {
+                    MetadataSearchResult(
+                        games = listOf(
+                            game(id = "igdb:2", title = "Two"),
+                            game(id = "igdb:3", title = "Three")
+                        ),
+                        source = MetadataSource.DEFAULT_PROXY,
+                        hasMore = false,
+                        nextOffset = 4
+                    )
+                }
+            }
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            viewModel.onQueryChange("elden")
+            advanceUntilIdle()
+
+            val first = viewModel.uiState.value
+            assertTrue(first.hasMore)
+            assertEquals(2, first.nextOffset)
+            assertEquals(listOf("igdb:1", "igdb:2"), first.results.map { it.id })
+            assertEquals(listOf(SearchViewModel.PAGE_SIZE to 0), requests)
+
+            viewModel.loadNextPage()
+            advanceUntilIdle()
+
+            val second = viewModel.uiState.value
+            assertFalse(second.isLoadingMore)
+            assertFalse(second.hasMore)
+            assertNull(second.loadMoreError)
+            assertEquals(4, second.nextOffset)
+            assertEquals(listOf("igdb:1", "igdb:2", "igdb:3"), second.results.map { it.id })
+            assertEquals(
+                listOf(
+                    SearchViewModel.PAGE_SIZE to 0,
+                    SearchViewModel.PAGE_SIZE to 2
+                ),
+                requests
             )
         }
 
