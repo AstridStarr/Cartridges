@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.astridstarr.cartridges.data.remote.TwitchAccessToken
 import io.github.astridstarr.cartridges.data.remote.TwitchTokenCache
+import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
@@ -24,14 +25,17 @@ data class AppSettings(
     val providerMode: MetadataProviderMode = MetadataProviderMode.DEFAULT_PROXY,
     val byokTwitchClientId: String = "",
     val byokTwitchClientSecret: String = "",
-    val showNsfw: Boolean = false
+    val showNsfw: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val defaultAddStatus: GameStatus? = null
 ) {
     val hasByokCredentials: Boolean
         get() = byokTwitchClientId.isNotBlank() && byokTwitchClientSecret.isNotBlank()
 
     override fun toString(): String =
         "AppSettings(providerMode=$providerMode, byokTwitchClientId=${if (byokTwitchClientId.isBlank()) "" else "REDACTED"}, " +
-            "byokTwitchClientSecret=${if (byokTwitchClientSecret.isBlank()) "" else "REDACTED"}, showNsfw=$showNsfw)"
+            "byokTwitchClientSecret=${if (byokTwitchClientSecret.isBlank()) "" else "REDACTED"}, showNsfw=$showNsfw, " +
+            "hapticsEnabled=$hapticsEnabled, defaultAddStatus=$defaultAddStatus)"
 }
 
 /**
@@ -74,6 +78,12 @@ class AppPreferences(
     val showNsfw: Flow<Boolean> =
         settings.map { it.showNsfw }
 
+    val hapticsEnabled: Flow<Boolean> =
+        settings.map { it.hapticsEnabled }
+
+    val defaultAddStatus: Flow<GameStatus?> =
+        settings.map { it.defaultAddStatus }
+
     suspend fun getSettings(): AppSettings = settings.first()
 
     suspend fun setProviderMode(mode: MetadataProviderMode) {
@@ -85,6 +95,22 @@ class AppPreferences(
     suspend fun setShowNsfw(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_SHOW_NSFW] = enabled
+        }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setDefaultAddStatus(status: GameStatus?) {
+        dataStore.edit { prefs ->
+            if (status == null) {
+                prefs.remove(KEY_DEFAULT_ADD_STATUS)
+            } else {
+                prefs[KEY_DEFAULT_ADD_STATUS] = status.name
+            }
         }
     }
 
@@ -172,7 +198,9 @@ class AppPreferences(
             providerMode = parseProviderMode(prefs[KEY_PROVIDER_MODE]),
             byokTwitchClientId = prefs[KEY_BYOK_CLIENT_ID]?.trim().orEmpty(),
             byokTwitchClientSecret = decryptedSecret,
-            showNsfw = prefs[KEY_SHOW_NSFW] ?: false
+            showNsfw = prefs[KEY_SHOW_NSFW] ?: false,
+            hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
+            defaultAddStatus = parseDefaultAddStatus(prefs[KEY_DEFAULT_ADD_STATUS])
         )
     }
 
@@ -190,6 +218,17 @@ class AppPreferences(
         }
     }
 
+    /**
+     * Accepts any [GameStatus] stored by enum name (case-insensitively).
+     * Null, blank, legacy `"ASK"`, and unknown values map to `null`
+     * ("Ask each time").
+     */
+    private fun parseDefaultAddStatus(raw: String?): GameStatus? {
+        val normalized = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (normalized.equals("ASK", ignoreCase = true)) return null
+        return GameStatus.entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
+    }
+
     companion object {
         const val DATA_STORE_NAME = "cartridges_settings"
 
@@ -199,6 +238,8 @@ class AppPreferences(
         private val KEY_TWITCH_ACCESS_TOKEN = stringPreferencesKey("twitch_access_token")
         private val KEY_TWITCH_TOKEN_EXPIRES_AT = longPreferencesKey("twitch_token_expires_at")
         private val KEY_SHOW_NSFW = booleanPreferencesKey("show_nsfw")
+        private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        private val KEY_DEFAULT_ADD_STATUS = stringPreferencesKey("default_add_status")
     }
 }
 

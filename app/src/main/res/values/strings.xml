@@ -128,6 +128,17 @@
     <string name="settings_content_section">Content</string>
     <string name="settings_show_nsfw_title">Show NSFW games</string>
     <string name="settings_show_nsfw_description">Include adult and erotic games in Home, Search, and related lists. Off by default.</string>
+    <string name="settings_general_section">Library &amp; Feedback</string>
+    <string name="settings_default_add_title">Default add to library</string>
+    <string name="settings_default_add_description">Status applied when adding a game to your library. Choose Ask each time to pick a status for every addition.</string>
+    <string name="settings_default_add_ask">Ask each time</string>
+    <string name="settings_default_add_dialog_title">Default add to library</string>
+    <string name="settings_default_add_cancel">Cancel</string>
+    <string name="settings_haptics_title">Haptic feedback</string>
+    <string name="settings_haptics_description">Use subtle vibrations for taps, toggles, and confirmations.</string>
+    <string name="settings_about_section">About</string>
+    <string name="settings_version_label">Version</string>
+    <string name="settings_version_value">%1$s (%2$d)</string>
     <string name="home_section_trending">Trending</string>
     <string name="home_section_top_rated">Top Rated</string>
     <string name="home_section_most_anticipated">Most Anticipated</string>

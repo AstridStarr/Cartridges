@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.astridstarr.cartridges.data.remote.TwitchAccessToken
+import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -53,7 +54,11 @@ class AppPreferencesTest {
         assertEquals("", settings.byokTwitchClientId)
         assertEquals("", settings.byokTwitchClientSecret)
         assertFalse(settings.hasByokCredentials)
+        assertTrue(settings.hapticsEnabled)
+        assertNull(settings.defaultAddStatus)
         assertEquals(MetadataProviderMode.DEFAULT_PROXY, preferences.providerMode.first())
+        assertTrue(preferences.hapticsEnabled.first())
+        assertNull(preferences.defaultAddStatus.first())
         assertNull(preferences.getToken())
     }
 
@@ -199,5 +204,50 @@ class AppPreferencesTest {
 
         preferences.setShowNsfw(false)
         assertFalse(preferences.getSettings().showNsfw)
+    }
+
+    @Test
+    fun hapticsEnabledDefaultsOnAndRoundTrips() = runBlocking {
+        assertTrue(preferences.getSettings().hapticsEnabled)
+        assertTrue(preferences.hapticsEnabled.first())
+
+        preferences.setHapticsEnabled(false)
+        assertFalse(preferences.getSettings().hapticsEnabled)
+        assertFalse(preferences.hapticsEnabled.first())
+
+        preferences.setHapticsEnabled(true)
+        assertTrue(preferences.getSettings().hapticsEnabled)
+        assertTrue(preferences.hapticsEnabled.first())
+    }
+
+    @Test
+    fun defaultAddStatusDefaultsNullAndRoundTripsAllStatuses() = runBlocking {
+        assertNull(preferences.getSettings().defaultAddStatus)
+        assertNull(preferences.defaultAddStatus.first())
+
+        GameStatus.entries.forEach { status ->
+            preferences.setDefaultAddStatus(status)
+            assertEquals(status, preferences.getSettings().defaultAddStatus)
+            assertEquals(status, preferences.defaultAddStatus.first())
+        }
+
+        preferences.setDefaultAddStatus(null)
+        assertNull(preferences.getSettings().defaultAddStatus)
+        assertNull(preferences.defaultAddStatus.first())
+    }
+
+    @Test
+    fun defaultAddStatusParsesCaseInsensitivelyAndFallsBackToNull() = runBlocking {
+        dataStore.edit { prefs ->
+            prefs[stringPreferencesKey("default_add_status")] = "playing"
+        }
+        assertEquals(GameStatus.PLAYING, preferences.getSettings().defaultAddStatus)
+
+        listOf("ASK", "ask", "", "   ", "NOT_A_STATUS").forEach { raw ->
+            dataStore.edit { prefs ->
+                prefs[stringPreferencesKey("default_add_status")] = raw
+            }
+            assertNull(preferences.getSettings().defaultAddStatus)
+        }
     }
 }

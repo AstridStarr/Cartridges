@@ -13,6 +13,7 @@ import io.github.astridstarr.cartridges.data.backup.BackupImportResult
 import io.github.astridstarr.cartridges.data.backup.BackupImportSummary
 import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
+import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -40,6 +41,8 @@ data class SettingsUiState(
     val byokClientSecret: String = "",
     val byokCredentialsError: String? = null,
     val showNsfw: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val defaultAddStatus: GameStatus? = null,
     val isSavingSettings: Boolean = false,
     val isExporting: Boolean = false,
     val isImporting: Boolean = false
@@ -58,6 +61,7 @@ data class SettingsUiState(
             "byokClientId=${if (byokClientId.isBlank()) "" else "REDACTED"}, " +
             "byokClientSecret=${if (byokClientSecret.isBlank()) "" else "REDACTED"}, " +
             "byokCredentialsError=$byokCredentialsError, showNsfw=$showNsfw, " +
+            "hapticsEnabled=$hapticsEnabled, defaultAddStatus=$defaultAddStatus, " +
             "isSavingSettings=$isSavingSettings, isExporting=$isExporting, isImporting=$isImporting)"
 }
 
@@ -102,7 +106,9 @@ class SettingsViewModel(
                         providerMode = settings.providerMode,
                         byokClientId = settings.byokTwitchClientId,
                         byokClientSecret = settings.byokTwitchClientSecret,
-                        showNsfw = settings.showNsfw
+                        showNsfw = settings.showNsfw,
+                        hapticsEnabled = settings.hapticsEnabled,
+                        defaultAddStatus = settings.defaultAddStatus
                     )
                 }
             } catch (e: CancellationException) {
@@ -152,6 +158,49 @@ class SettingsViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(showNsfw = !enabled) }
+                emitMessage(
+                    e.message?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { "Unable to save settings: $it" }
+                        ?: SAVE_ERROR_MESSAGE
+                )
+            }
+        }
+    }
+
+    /** Persists the haptics toggle immediately; does not affect metadata caches. */
+    fun onHapticsEnabledChange(enabled: Boolean) {
+        val current = _uiState.value
+        if (current.isLoading || current.hapticsEnabled == enabled) return
+        _uiState.update { it.copy(hapticsEnabled = enabled) }
+        viewModelScope.launch {
+            try {
+                preferences.setHapticsEnabled(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(hapticsEnabled = !enabled) }
+                emitMessage(
+                    e.message?.trim()?.takeIf { it.isNotEmpty() }
+                        ?.let { "Unable to save settings: $it" }
+                        ?: SAVE_ERROR_MESSAGE
+                )
+            }
+        }
+    }
+
+    /** Persists the default status for newly added games; does not affect metadata caches. */
+    fun onDefaultAddStatusChange(status: GameStatus?) {
+        val current = _uiState.value
+        if (current.isLoading || current.defaultAddStatus == status) return
+        val previous = current.defaultAddStatus
+        _uiState.update { it.copy(defaultAddStatus = status) }
+        viewModelScope.launch {
+            try {
+                preferences.setDefaultAddStatus(status)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(defaultAddStatus = previous) }
                 emitMessage(
                     e.message?.trim()?.takeIf { it.isNotEmpty() }
                         ?.let { "Unable to save settings: $it" }

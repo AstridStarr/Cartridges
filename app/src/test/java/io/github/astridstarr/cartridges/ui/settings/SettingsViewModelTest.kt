@@ -101,6 +101,8 @@ class SettingsViewModelTest {
         val setup = TestSetup()
         setup.preferences.setProviderMode(MetadataProviderMode.BYOK_IGDB)
         setup.preferences.saveByokCredentials("  client-id  ", "  client-secret  ")
+        setup.preferences.setHapticsEnabled(false)
+        setup.preferences.setDefaultAddStatus(GameStatus.PLAYING)
 
         val viewModel = setup.viewModel()
         advanceUntilIdle()
@@ -110,6 +112,8 @@ class SettingsViewModelTest {
         assertEquals(MetadataProviderMode.BYOK_IGDB, state.providerMode)
         assertEquals("client-id", state.byokClientId)
         assertEquals("client-secret", state.byokClientSecret)
+        assertFalse(state.hapticsEnabled)
+        assertEquals(GameStatus.PLAYING, state.defaultAddStatus)
         assertNull(state.byokCredentialsError)
         assertTrue(state.canEdit)
         assertFalse(state.isBusy)
@@ -428,6 +432,52 @@ class SettingsViewModelTest {
             assertFalse(viewModel.uiState.value.showNsfw)
             assertFalse(setup.preferences.getSettings().showNsfw)
             assertEquals(2, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun hapticsEnabledChangePersistsImmediatelyWithoutCacheInvalidation() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.hapticsEnabled)
+
+            viewModel.onHapticsEnabledChange(false)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.hapticsEnabled)
+            assertFalse(setup.preferences.getSettings().hapticsEnabled)
+            assertEquals(0, setup.savedCallbackCount)
+
+            viewModel.onHapticsEnabledChange(true)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.hapticsEnabled)
+            assertTrue(setup.preferences.getSettings().hapticsEnabled)
+            assertEquals(0, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun defaultAddStatusChangePersistsImmediatelyWithoutCacheInvalidation() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.defaultAddStatus)
+
+            viewModel.onDefaultAddStatusChange(GameStatus.BACKLOG)
+            advanceUntilIdle()
+
+            assertEquals(GameStatus.BACKLOG, viewModel.uiState.value.defaultAddStatus)
+            assertEquals(GameStatus.BACKLOG, setup.preferences.getSettings().defaultAddStatus)
+            assertEquals(0, setup.savedCallbackCount)
+
+            viewModel.onDefaultAddStatusChange(null)
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.defaultAddStatus)
+            assertNull(setup.preferences.getSettings().defaultAddStatus)
+            assertEquals(0, setup.savedCallbackCount)
         }
 
     @Test

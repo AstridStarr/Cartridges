@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -79,12 +80,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.astridstarr.cartridges.BuildConfig
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.backup.BackupFileStore
 import io.github.astridstarr.cartridges.data.backup.BackupImportMode
 import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
+import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -140,6 +144,8 @@ fun SettingsRoute(
         onByokClientIdChange = viewModel::onByokClientIdChange,
         onByokClientSecretChange = viewModel::onByokClientSecretChange,
         onShowNsfwChange = viewModel::onShowNsfwChange,
+        onHapticsEnabledChange = viewModel::onHapticsEnabledChange,
+        onDefaultAddStatusChange = viewModel::onDefaultAddStatusChange,
         onSaveSettings = viewModel::saveSettings,
         onClearByokCredentials = viewModel::clearByokCredentials,
         onExportBackup = { createBackupLauncher.launch(defaultBackupFileName()) },
@@ -167,6 +173,8 @@ fun SettingsScreen(
     onByokClientIdChange: (String) -> Unit,
     onByokClientSecretChange: (String) -> Unit,
     onShowNsfwChange: (Boolean) -> Unit,
+    onHapticsEnabledChange: (Boolean) -> Unit,
+    onDefaultAddStatusChange: (GameStatus?) -> Unit,
     onSaveSettings: () -> Unit,
     onClearByokCredentials: () -> Unit,
     onExportBackup: () -> Unit,
@@ -176,11 +184,15 @@ fun SettingsScreen(
     onImportModeChange: (BackupImportMode) -> Unit,
     onConfirmImport: () -> Unit,
     onDismissImport: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    versionName: String = BuildConfig.VERSION_NAME,
+    versionCode: Int = BuildConfig.VERSION_CODE
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val haptics = LocalAppHaptics.current
     var showClientSecret by rememberSaveable { mutableStateOf(false) }
+    var showDefaultAddDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(messageEvent?.first) {
         if (messageEvent != null) {
@@ -199,6 +211,18 @@ fun SettingsScreen(
             isImporting = state.isImporting,
             onConfirm = onConfirmImport,
             onDismiss = onDismissImport
+        )
+    }
+
+    if (showDefaultAddDialog) {
+        DefaultAddStatusDialog(
+            selected = state.defaultAddStatus,
+            onSelect = { choice ->
+                haptics.confirm()
+                onDefaultAddStatusChange(choice)
+                showDefaultAddDialog = false
+            },
+            onDismiss = { showDefaultAddDialog = false }
         )
     }
 
@@ -270,11 +294,31 @@ fun SettingsScreen(
                             onShowNsfwChange = onShowNsfwChange
                         )
                     }
+                    item(key = "general_preferences") {
+                        GeneralPreferencesCard(
+                            state = state,
+                            enabled = state.canEdit,
+                            onHapticsEnabledChange = { enabled ->
+                                haptics.toggle(enabled)
+                                onHapticsEnabledChange(enabled)
+                            },
+                            onOpenDefaultAddDialog = {
+                                haptics.click()
+                                showDefaultAddDialog = true
+                            }
+                        )
+                    }
                     item(key = "backup_restore") {
                         BackupCard(
                             state = state,
                             onExportBackup = onExportBackup,
                             onImportBackup = onImportBackup
+                        )
+                    }
+                    item(key = "about") {
+                        AboutCard(
+                            versionName = versionName,
+                            versionCode = versionCode
                         )
                     }
                 }
@@ -528,6 +572,199 @@ private fun ContentPreferencesCard(
                     checked = showNsfw,
                     onCheckedChange = null,
                     enabled = enabled
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GeneralPreferencesCard(
+    state: SettingsUiState,
+    enabled: Boolean,
+    onHapticsEnabledChange: (Boolean) -> Unit,
+    onOpenDefaultAddDialog: () -> Unit
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_general_section),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onOpenDefaultAddDialog
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_default_add_title),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_default_add_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = state.defaultAddStatus?.displayName
+                            ?: stringResource(R.string.settings_default_add_ask),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .toggleable(
+                        value = state.hapticsEnabled,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = onHapticsEnabledChange
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_haptics_title),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_haptics_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = state.hapticsEnabled,
+                    onCheckedChange = null,
+                    enabled = enabled
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultAddStatusDialog(
+    selected: GameStatus?,
+    onSelect: (GameStatus?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_default_add_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                DefaultAddStatusOption(
+                    title = stringResource(R.string.settings_default_add_ask),
+                    selected = selected == null,
+                    onSelect = { onSelect(null) }
+                )
+                GameStatus.entries.forEach { status ->
+                    DefaultAddStatusOption(
+                        title = status.displayName,
+                        selected = selected == status,
+                        onSelect = { onSelect(status) }
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.settings_default_add_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun DefaultAddStatusOption(
+    title: String,
+    selected: Boolean,
+    onSelect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onSelect
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
+}
+
+@Composable
+private fun AboutCard(
+    versionName: String,
+    versionCode: Int
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_about_section),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            Column {
+                Text(
+                    text = stringResource(R.string.settings_version_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(
+                        R.string.settings_version_value,
+                        versionName,
+                        versionCode
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
                 )
             }
         }

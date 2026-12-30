@@ -35,6 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import io.github.astridstarr.cartridges.ui.search.SearchRoute
 import io.github.astridstarr.cartridges.ui.settings.SettingsRoute
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
+import io.github.astridstarr.cartridges.ui.theme.ProvideAppHaptics
 
 /**
  * Top-level navigation destinations for Cartridges.
@@ -126,12 +128,14 @@ fun CartridgesApp(
             container.libraryRepository.clearCaches()
         }
     }
+    val hapticsEnabled by container.preferences.hapticsEnabled.collectAsState(initial = true)
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        NavHost(
+    ProvideAppHaptics(enabled = hapticsEnabled) {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            NavHost(
             navController = navController,
             startDestination = CartridgesDestination.Main.route,
             modifier = Modifier.fillMaxSize(),
@@ -234,6 +238,7 @@ fun CartridgesApp(
             }
         }
     }
+}
 }
 
 @Composable
