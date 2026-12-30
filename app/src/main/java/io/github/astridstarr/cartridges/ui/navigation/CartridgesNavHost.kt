@@ -66,7 +66,9 @@ import io.github.astridstarr.cartridges.ui.settings.SettingsRoute
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
+import io.github.astridstarr.cartridges.ui.theme.MotionDuration
 import io.github.astridstarr.cartridges.ui.theme.ProvideAppHaptics
+import io.github.astridstarr.cartridges.ui.theme.StandardEasing
 
 /**
  * Top-level navigation destinations for Cartridges.
@@ -121,16 +123,9 @@ private enum class RootTab(
     LIBRARY(R.string.nav_library, Icons.Filled.VideogameAsset, Icons.Outlined.VideogameAsset)
 }
 
-private const val ENTER_MS = 280
-private const val EXIT_MS = 220
-private const val PREDICTIVE_MS = 280
-private const val TAB_EXIT_FADE_MS = 90
-private const val TAB_ENTER_FADE_MS = 200
-private const val TAB_SLIDE_MS = 260
-
 /**
- * Main navigation host for Cartridges using Material 3 Shared Axis Z
- * (smooth scale + fade) transitions with explicit seekable predictive-back
+ * Main navigation host for Cartridges using Material 3 Shared Axis X
+ * (horizontal slide + fade) transitions with explicit seekable predictive-back
  * transitions for Android 13–15, plus Material 3 fade-through tab switching
  * inside the root bottom-navigation shell.
  */
@@ -210,51 +205,46 @@ fun CartridgesApp(
             modifier = Modifier.fillMaxSize(),
             enterTransition = {
                 fadeIn(
-                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing)
-                ) + scaleIn(
-                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing),
-                    initialScale = 0.94f
-                )
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = EmphasizedDecelerateEasing)
+                ) + slideInHorizontally(
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = EmphasizedDecelerateEasing)
+                ) { (it * 0.14f).toInt() }
             },
             exitTransition = {
                 fadeOut(
-                    animationSpec = tween(160, easing = EmphasizedAccelerateEasing)
-                ) + scaleOut(
-                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing),
-                    targetScale = 1.04f
-                )
+                    animationSpec = tween(MotionDuration.NAV_EXIT, easing = EmphasizedAccelerateEasing)
+                ) + slideOutHorizontally(
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = EmphasizedDecelerateEasing)
+                ) { -(it * 0.06f).toInt() }
             },
             popEnterTransition = {
                 fadeIn(
-                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing)
-                ) + scaleIn(
-                    animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerateEasing),
-                    initialScale = 0.96f
-                )
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = EmphasizedDecelerateEasing)
+                ) + slideInHorizontally(
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = EmphasizedDecelerateEasing)
+                ) { -(it * 0.06f).toInt() }
             },
             popExitTransition = {
                 fadeOut(
-                    animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerateEasing)
-                ) + scaleOut(
-                    animationSpec = tween(EXIT_MS, easing = EmphasizedAccelerateEasing),
-                    targetScale = 0.90f
-                )
+                    animationSpec = tween(MotionDuration.NAV_EXIT, easing = EmphasizedAccelerateEasing)
+                ) + slideOutHorizontally(
+                    animationSpec = tween(MotionDuration.NAV_EXIT, easing = EmphasizedAccelerateEasing)
+                ) { (it * 0.14f).toInt() }
             },
             predictivePopEnterTransition = {
                 fadeIn(
-                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing)
-                ) + scaleIn(
-                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing),
-                    initialScale = 0.95f
-                )
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = LinearEasing)
+                ) + slideInHorizontally(
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = LinearEasing)
+                ) { -(it * 0.06f).toInt() }
             },
             predictivePopExitTransition = { swipeEdge ->
                 val pivotX = if (swipeEdge == 0) 0.72f else 0.28f
                 fadeOut(
-                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing)
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = LinearEasing)
                 ) + scaleOut(
-                    animationSpec = tween(PREDICTIVE_MS, easing = LinearEasing),
-                    targetScale = 0.86f,
+                    animationSpec = tween(MotionDuration.NAV_ENTER, easing = LinearEasing),
+                    targetScale = 0.90f,
                     transformOrigin = TransformOrigin(pivotX, 0.5f)
                 )
             }
@@ -417,10 +407,10 @@ private fun MainTabShell(
                             AnimatedContent(
                                 targetState = selected,
                                 transitionSpec = {
-                                    (fadeIn(tween(180)) + scaleIn(
+                                    (fadeIn(tween(MotionDuration.TAB_ENTER, easing = StandardEasing)) + scaleIn(
                                         initialScale = 0.86f,
-                                        animationSpec = tween(200, easing = EmphasizedDecelerateEasing)
-                                    )).togetherWith(fadeOut(tween(100)))
+                                        animationSpec = tween(MotionDuration.NAV_EXIT, easing = StandardEasing)
+                                    )).togetherWith(fadeOut(tween(MotionDuration.TAB_EXIT, easing = StandardEasing)))
                                 },
                                 label = "nav_icon_transition"
                             ) { isSelected ->
@@ -446,24 +436,26 @@ private fun MainTabShell(
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
-                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
                     val enter = fadeIn(
                         animationSpec = tween(
-                            durationMillis = TAB_ENTER_FADE_MS,
-                            delayMillis = TAB_EXIT_FADE_MS,
+                            durationMillis = MotionDuration.TAB_ENTER,
+                            delayMillis = MotionDuration.TAB_EXIT,
                             easing = EmphasizedDecelerateEasing
                         )
-                    ) + slideInHorizontally(
-                        animationSpec = tween(TAB_SLIDE_MS, easing = EmphasizedDecelerateEasing)
-                    ) { fullWidth -> (fullWidth * 0.04f * dir).toInt() }
+                    ) + scaleIn(
+                        initialScale = 0.97f,
+                        animationSpec = tween(
+                            durationMillis = MotionDuration.MEDIUM,
+                            delayMillis = MotionDuration.TAB_EXIT,
+                            easing = EmphasizedDecelerateEasing
+                        )
+                    )
                     val exit = fadeOut(
                         animationSpec = tween(
-                            durationMillis = TAB_EXIT_FADE_MS,
+                            durationMillis = MotionDuration.TAB_EXIT,
                             easing = EmphasizedAccelerateEasing
                         )
-                    ) + slideOutHorizontally(
-                        animationSpec = tween(TAB_SLIDE_MS, easing = EmphasizedAccelerateEasing)
-                    ) { fullWidth -> -(fullWidth * 0.04f * dir).toInt() }
+                    )
                     enter.togetherWith(exit)
                 },
                 label = "root_tab_transition"

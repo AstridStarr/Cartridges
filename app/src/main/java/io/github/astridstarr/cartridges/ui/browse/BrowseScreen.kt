@@ -2,6 +2,8 @@
 
 package io.github.astridstarr.cartridges.ui.browse
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +70,9 @@ import io.github.astridstarr.cartridges.ui.components.BrowseGridSkeleton
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
+import io.github.astridstarr.cartridges.ui.theme.MotionDuration
 import io.github.astridstarr.cartridges.ui.theme.pressScale
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -163,26 +167,38 @@ fun BrowseScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when {
-                    state.isLoading && state.games.isEmpty() -> BrowseLoadingState()
-                    state.errorMessage != null && state.games.isEmpty() -> BrowseErrorState(
-                        message = state.errorMessage,
-                        onRetry = onRetry
-                    )
-                    state.games.isEmpty() -> BrowseEmptyState()
-                    else -> PullToRefreshBox(
-                        isRefreshing = state.isRefreshing,
-                        onRefresh = {
-                            haptics.click()
-                            onRefresh()
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        BrowseGrid(
-                            state = state,
-                            onOpenGame = onOpenGame,
-                            onLoadMore = onLoadMore
+                val browsePhase = when {
+                    state.isLoading && state.games.isEmpty() -> 0
+                    state.errorMessage != null && state.games.isEmpty() -> 1
+                    state.games.isEmpty() -> 2
+                    else -> 3
+                }
+                Crossfade(
+                    targetState = browsePhase,
+                    animationSpec = tween(MotionDuration.MEDIUM, easing = EmphasizedDecelerateEasing),
+                    label = "browse_phase_crossfade"
+                ) { phase ->
+                    when (phase) {
+                        0 -> BrowseLoadingState()
+                        1 -> BrowseErrorState(
+                            message = state.errorMessage.orEmpty(),
+                            onRetry = onRetry
                         )
+                        2 -> BrowseEmptyState()
+                        else -> PullToRefreshBox(
+                            isRefreshing = state.isRefreshing,
+                            onRefresh = {
+                                haptics.click()
+                                onRefresh()
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            BrowseGrid(
+                                state = state,
+                                onOpenGame = onOpenGame,
+                                onLoadMore = onLoadMore
+                            )
+                        }
                     }
                 }
             }

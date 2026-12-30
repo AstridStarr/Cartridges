@@ -27,10 +27,10 @@ val EmphasizedAccelerateEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
 fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1f,
+        targetValue = if (isPressed) 0.98f else 1f,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
         ),
         label = "card_press_scale"
     )
@@ -38,4 +38,17 @@ fun Modifier.pressScale(interactionSource: InteractionSource): Modifier {
         scaleX = scale
         scaleY = scale
     }
+}
+
+/** Material 3 Standard easing for smooth transitions */
+val StandardEasing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+
+/** Material 3 Motion duration constants */
+object MotionDuration {
+    const val SHORT = 150
+    const val MEDIUM = 220
+    const val NAV_ENTER = 280
+    const val NAV_EXIT = 200
+    const val TAB_EXIT = 80
+    const val TAB_ENTER = 180
 }

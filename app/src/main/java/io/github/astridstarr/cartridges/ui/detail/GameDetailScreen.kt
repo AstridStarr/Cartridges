@@ -15,6 +15,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -89,6 +90,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
+import io.github.astridstarr.cartridges.ui.theme.MotionDuration
+import io.github.astridstarr.cartridges.ui.theme.StandardEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -247,9 +250,19 @@ fun GameDetailScreen(
             }
         }
     }
-    val collapseFraction by collapseFractionState
-    val topBarTitleAlpha = ((collapseFraction - 0.55f) / 0.45f).coerceIn(0f, 1f)
-    val heroTitleAlpha = (1f - collapseFraction / 0.65f).coerceIn(0f, 1f)
+    val isTitleCollapsed by remember(collapseFractionState) {
+        derivedStateOf { collapseFractionState.value >= 0.65f }
+    }
+    val topBarTitleAlpha by animateFloatAsState(
+        targetValue = if (isTitleCollapsed) 1f else 0f,
+        animationSpec = tween(MotionDuration.SHORT, easing = StandardEasing),
+        label = "top_bar_title_alpha"
+    )
+    val heroTitleAlpha by animateFloatAsState(
+        targetValue = if (isTitleCollapsed) 0f else 1f,
+        animationSpec = tween(MotionDuration.SHORT, easing = StandardEasing),
+        label = "hero_title_alpha"
+    )
     val topBarTitleOffsetPx = with(density) { 8.dp.toPx() }
 
     LaunchedEffect(listState, collapseThresholdPx) {
