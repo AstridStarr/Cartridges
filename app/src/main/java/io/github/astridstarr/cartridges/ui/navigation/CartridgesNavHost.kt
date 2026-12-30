@@ -164,6 +164,27 @@ fun CartridgesApp(
             }
         }
     }
+    val openBrowseGenre = remember(navController) {
+        { genre: String ->
+            navController.navigate(
+                CartridgesDestination.Browse.createRoute(title = genre, genre = genre)
+            )
+        }
+    }
+    val openBrowsePlatform = remember(navController) {
+        { platform: String ->
+            navController.navigate(
+                CartridgesDestination.Browse.createRoute(title = platform, platform = platform)
+            )
+        }
+    }
+    val openBrowseCompany = remember(navController) {
+        { company: String ->
+            navController.navigate(
+                CartridgesDestination.Browse.createRoute(title = company, company = company)
+            )
+        }
+    }
     val onBack = remember(navController) {
         {
             navController.popBackStack()
@@ -282,7 +303,10 @@ fun CartridgesApp(
                         onBack = onBack,
                         onOpenGame = openGameDetail,
                         modifier = Modifier.fillMaxSize(),
-                        preferences = container.preferences
+                        preferences = container.preferences,
+                        onOpenGenre = openBrowseGenre,
+                        onOpenPlatform = openBrowsePlatform,
+                        onOpenCompany = openBrowseCompany
                     )
                 }
             }

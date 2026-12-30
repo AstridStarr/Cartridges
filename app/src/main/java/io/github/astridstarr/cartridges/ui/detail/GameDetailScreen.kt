@@ -103,6 +103,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -125,6 +126,7 @@ import io.github.astridstarr.cartridges.ui.components.DetailMediaSkeleton
 import io.github.astridstarr.cartridges.ui.components.DetailSectionSkeleton
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.GameDetailFullSkeleton
+import io.github.astridstarr.cartridges.ui.components.ScreenshotViewerDialog
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
 import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
@@ -150,7 +152,10 @@ fun GameDetailRoute(
     onBack: () -> Unit,
     onOpenGame: (String) -> Unit,
     modifier: Modifier = Modifier,
-    preferences: AppPreferences? = null
+    preferences: AppPreferences? = null,
+    onOpenGenre: (String) -> Unit = {},
+    onOpenPlatform: (String) -> Unit = {},
+    onOpenCompany: (String) -> Unit = {}
 ) {
     val viewModel: GameDetailViewModel = viewModel(
         key = "game_detail_$gameId",
@@ -181,6 +186,9 @@ fun GameDetailRoute(
         onSaveNotes = viewModel::saveNotes,
         onCompletionHoursChange = viewModel::onCompletionHoursChange,
         onSaveCompletionHours = viewModel::saveCompletionHours,
+        onOpenGenre = onOpenGenre,
+        onOpenPlatform = onOpenPlatform,
+        onOpenCompany = onOpenCompany,
         modifier = modifier
     )
 }
@@ -206,6 +214,9 @@ fun GameDetailScreen(
     onSaveNotes: () -> Unit,
     onCompletionHoursChange: (String) -> Unit,
     onSaveCompletionHours: () -> Unit,
+    onOpenGenre: (String) -> Unit = {},
+    onOpenPlatform: (String) -> Unit = {},
+    onOpenCompany: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -268,6 +279,7 @@ fun GameDetailScreen(
 
     var showRemoveConfirm by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var activeScreenshotIndex by rememberSaveable { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(feedback?.id) {
         if (feedback != null) {
@@ -314,6 +326,18 @@ fun GameDetailScreen(
                 onAddToLibrary(status, makeDefault)
             },
             onDismiss = { showAddDialog = false }
+        )
+    }
+
+    if (activeScreenshotIndex != null &&
+        activeGame != null &&
+        activeGame.screenshotUrls.isNotEmpty()
+    ) {
+        ScreenshotViewerDialog(
+            screenshots = activeGame.screenshotUrls,
+            initialIndex = activeScreenshotIndex ?: 0,
+            gameTitle = activeGame.title,
+            onDismiss = { activeScreenshotIndex = null }
         )
     }
 
@@ -381,30 +405,37 @@ fun GameDetailScreen(
                 },
                 actions = {
                     val game = state.game
-                    if (game != null && state.isSaved) {
+                    if (game != null) {
+                        if (state.isSaved) {
+                            IconButton(
+                                onClick = {
+                                    haptics.toggle(!game.isPinned)
+                                    onTogglePin()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (game.isPinned) {
+                                        Icons.Filled.PushPin
+                                    } else {
+                                        Icons.Outlined.PushPin
+                                    },
+                                    contentDescription = stringResource(
+                                        if (game.isPinned) R.string.detail_unpin else R.string.detail_pin
+                                    ),
+                                    tint = if (game.isPinned) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
-                                haptics.toggle(!game.isPinned)
-                                onTogglePin()
+                                haptics.click()
+                                shareGame(game)
                             }
                         ) {
-                            Icon(
-                                imageVector = if (game.isPinned) {
-                                    Icons.Filled.PushPin
-                                } else {
-                                    Icons.Outlined.PushPin
-                                },
-                                contentDescription = stringResource(
-                                    if (game.isPinned) R.string.detail_unpin else R.string.detail_pin
-                                ),
-                                tint = if (game.isPinned) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                        IconButton(onClick = { shareGame(game) }) {
                             Icon(
                                 imageVector = Icons.Filled.Share,
                                 contentDescription = stringResource(R.string.detail_share)
@@ -457,6 +488,13 @@ fun GameDetailScreen(
                                     titleBottomYPx = it.positionInRoot().y + it.size.height
                                 },
                                 onOpenGame = onOpenGame,
+                                onOpenScreenshot = { index ->
+                                    haptics.click()
+                                    activeScreenshotIndex = index
+                                },
+                                onOpenGenre = onOpenGenre,
+                                onOpenPlatform = onOpenPlatform,
+                                onOpenCompany = onOpenCompany,
                                 onAddToLibrary = {
                                     val defaultStatus = defaultAddStatus
                                     if (defaultStatus != null) {
@@ -512,6 +550,10 @@ private fun DetailContent(
     onHeaderTopPositioned: (LayoutCoordinates) -> Unit,
     onTitleBottomPositioned: (LayoutCoordinates) -> Unit,
     onOpenGame: (String) -> Unit,
+    onOpenScreenshot: (Int) -> Unit,
+    onOpenGenre: (String) -> Unit,
+    onOpenPlatform: (String) -> Unit,
+    onOpenCompany: (String) -> Unit,
     onAddToLibrary: () -> Unit,
     onRemoveFromLibrary: () -> Unit,
     onStatusChange: (GameStatus) -> Unit,
@@ -522,6 +564,17 @@ private fun DetailContent(
     onSaveCompletionHours: () -> Unit
 ) {
     val skeletonBrush = rememberSkeletonBrush()
+    val dlcGames = remember(game.relatedGames) {
+        game.relatedGames.filter {
+            it.relation.equals("dlc", ignoreCase = true) ||
+                it.relation.equals("expansion", ignoreCase = true)
+        }
+    }
+    val seriesGames = remember(game.relatedGames) {
+        game.relatedGames.filter {
+            it.relation.lowercase(Locale.US) in setOf("series", "parent", "remake", "remaster")
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -535,13 +588,16 @@ private fun DetailContent(
                 heroTitleAlpha = heroTitleAlpha,
                 onHeaderTopPositioned = onHeaderTopPositioned,
                 onTitleBottomPositioned = onTitleBottomPositioned,
+                onOpenGenre = onOpenGenre,
+                onOpenPlatform = onOpenPlatform,
+                onOpenCompany = onOpenCompany,
                 onAddToLibrary = onAddToLibrary
             )
         }
 
         if (game.screenshotUrls.isNotEmpty() || game.videos.isNotEmpty()) {
             item(key = "screenshots") {
-                MediaSection(game = game)
+                MediaSection(game = game, onOpenScreenshot = onOpenScreenshot)
             }
         } else if (state.isHydrating) {
             item(key = "media_skeleton") {
@@ -617,11 +673,22 @@ private fun DetailContent(
             }
         }
 
-        if (game.relatedGames.isNotEmpty()) {
-            item(key = "related_games") {
+        if (dlcGames.isNotEmpty()) {
+            item(key = "dlc_games") {
                 RelatedGamesSection(
-                    title = stringResource(R.string.detail_related),
-                    games = game.relatedGames,
+                    title = stringResource(R.string.detail_dlcs),
+                    games = dlcGames,
+                    showRelationBadge = true,
+                    onOpenGame = onOpenGame
+                )
+            }
+        }
+
+        if (seriesGames.isNotEmpty()) {
+            item(key = "series_games") {
+                RelatedGamesSection(
+                    title = stringResource(R.string.detail_series),
+                    games = seriesGames,
                     showRelationBadge = true,
                     onOpenGame = onOpenGame
                 )
@@ -648,6 +715,9 @@ private fun DetailHeader(
     heroTitleAlpha: Float,
     onHeaderTopPositioned: (LayoutCoordinates) -> Unit,
     onTitleBottomPositioned: (LayoutCoordinates) -> Unit,
+    onOpenGenre: (String) -> Unit,
+    onOpenPlatform: (String) -> Unit,
+    onOpenCompany: (String) -> Unit,
     onAddToLibrary: () -> Unit
 ) {
     Column(
@@ -672,7 +742,7 @@ private fun DetailHeader(
             Spacer(modifier = Modifier.width(16.dp))
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = game.title,
@@ -691,53 +761,66 @@ private fun DetailHeader(
                     )
                 }
                 if (game.developers.isNotEmpty()) {
-                    Text(
-                        text = game.developers.joinToString(", "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                    TagWrap(
+                        values = game.developers,
+                        onTagClick = onOpenCompany,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
                 if (game.genres.isNotEmpty()) {
-                    TagWrap(values = game.genres)
-                }
-                if (!isSaved) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Button(onClick = onAddToLibrary) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.detail_add_to_library))
-                    }
+                    TagWrap(values = game.genres, onTagClick = onOpenGenre)
                 }
             }
         }
         if (game.platforms.isNotEmpty()) {
-            TagWrap(values = game.platforms)
+            TagWrap(values = game.platforms, onTagClick = onOpenPlatform)
+        }
+        if (!isSaved) {
+            Button(
+                onClick = onAddToLibrary,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.detail_add_to_library))
+            }
         }
     }
 }
 
 @Composable
-private fun TagWrap(values: List<String>) {
+private fun TagWrap(
+    values: List<String>,
+    onTagClick: (String) -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val haptics = LocalAppHaptics.current
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         values.forEach { value ->
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                color = containerColor,
+                contentColor = contentColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable {
+                        haptics.click()
+                        onTagClick(value)
+                    }
             ) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -747,7 +830,10 @@ private fun TagWrap(values: List<String>) {
 }
 
 @Composable
-private fun MediaSection(game: Game) {
+private fun MediaSection(
+    game: Game,
+    onOpenScreenshot: (Int) -> Unit
+) {
     if (game.videos.isEmpty() && game.screenshotUrls.isEmpty()) return
     val context = LocalContext.current
     SectionCard(
@@ -789,6 +875,7 @@ private fun MediaSection(game: Game) {
                         .width(232.dp)
                         .height(130.dp)
                         .clip(RoundedCornerShape(14.dp))
+                        .clickable { onOpenScreenshot(index) }
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     AsyncImage(
@@ -1340,7 +1427,10 @@ private fun RelatedGameCard(
                     placeholderIconSize = 30.dp,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (showRelationBadge && ref.relation.isNotBlank()) {
+                if (showRelationBadge &&
+                    ref.relation.isNotBlank() &&
+                    !ref.relation.equals("series", ignoreCase = true)
+                ) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopStart)

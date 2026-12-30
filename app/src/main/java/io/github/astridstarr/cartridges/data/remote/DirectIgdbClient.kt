@@ -185,6 +185,12 @@ class DirectIgdbClient(
             appendLine("  fields games.id, games.name, games.cover.image_id, games.first_release_date, games.themes;")
             append("  where game = ").append(id).appendLine(";")
             append("  limit 10;\n")
+            append("};\n")
+            append("query games \"child_dlcs\" {\n")
+            appendLine("  fields id, name, cover.image_id, first_release_date, game_type, themes;")
+            append("  where parent_game = ").append(id).appendLine(" & game_type = (1,2,4,14);")
+            appendLine("  sort first_release_date asc;")
+            appendLine("  limit 20;")
             append("};")
         }
         val payload = requestIgdb("multiquery", body, allowNotFound = true) ?: return null
@@ -891,10 +897,10 @@ class DirectIgdbClient(
                 "standalone_expansions.first_release_date,standalone_expansions.themes,remakes.id,remakes.name," +
                 "remakes.cover.image_id,remakes.first_release_date,remakes.themes,remasters.id," +
                 "remasters.name,remasters.cover.image_id,remasters.first_release_date,remasters.themes," +
-                "collections.name,collections.games.id,collections.games.name,collections.games.game_type," +
+                "collections.name,collections.games.id,collections.games.name,collections.games.game_type,collections.games.version_parent," +
                 "collections.games.cover.image_id,collections.games.first_release_date,collections.games.platforms.name,collections.games.themes," +
                 "similar_games.id,similar_games.name,similar_games.cover.image_id," +
-                "similar_games.first_release_date,similar_games.platforms.name,similar_games.themes,url;"
+                "similar_games.first_release_date,similar_games.platforms.name,similar_games.themes,similar_games.game_type,similar_games.version_parent,url;"
 
         private const val HOME_CARD_FIELDS =
             "id,name,first_release_date,cover.image_id,platforms.name,themes,game_type"

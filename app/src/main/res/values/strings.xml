@@ -38,6 +38,8 @@
     <string name="detail_refresh">Refresh details</string>
     <string name="detail_cover_description">%1$s cover art</string>
     <string name="detail_screenshot_description">%1$s screenshot %2$d</string>
+    <string name="detail_screenshot_close">Close screenshot viewer</string>
+    <string name="detail_screenshot_counter">%1$d / %2$d</string>
     <string name="detail_media">Media</string>
     <string name="detail_trailer_description">Play trailer: %1$s</string>
     <string name="detail_description">About</string>
@@ -61,6 +63,8 @@
     <string name="detail_completion_invalid">Enter a positive number of hours.</string>
     <string name="detail_completion_save">Save time</string>
     <string name="detail_related">Related Games</string>
+    <string name="detail_dlcs">DLCs &amp; Expansions</string>
+    <string name="detail_series">Games in This Series</string>
     <string name="detail_similar">Similar Games</string>
     <string name="detail_library">Your Library</string>
     <string name="detail_add_to_library">Add to library</string>

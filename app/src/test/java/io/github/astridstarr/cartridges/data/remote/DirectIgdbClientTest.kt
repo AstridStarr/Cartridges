@@ -624,7 +624,7 @@ class DirectIgdbClientTest {
         assertEquals(1245620, game.steamAppId)
         assertEquals(360000, game.timeToBeat?.normallySeconds)
         assertEquals(
-            listOf("Shadow of the Erdtree" to "expansion", "Elden Ring Deluxe Edition" to "edition"),
+            listOf("Shadow of the Erdtree" to "expansion"),
             game.relatedGames.map { it.name to it.relation }
         )
         assertEquals(listOf("Dark Souls III"), game.similarGames.map { it.name })
@@ -660,6 +660,61 @@ class DirectIgdbClientTest {
     }
 
     @Test
+    fun getGameRequestsChildDlcsAndParsesReverseLinkedChildren() = runBlocking {
+        val multiJson = """
+            [
+              {
+                "name": "game",
+                "result": [
+                  {
+                    "id": 119133,
+                    "name": "Elden Ring",
+                    "dlcs": [
+                      { "id": 250001, "name": "Shadow of the Erdtree", "game_type": 2 }
+                    ]
+                  }
+                ]
+              },
+              {
+                "name": "child_dlcs",
+                "result": [
+                  { "id": 250001, "name": "Shadow of the Erdtree", "game_type": 2, "first_release_date": 1717027200 },
+                  { "id": 250002, "name": "Bonus Expansion", "game_type": 4, "first_release_date": 1717113600 },
+                  { "id": 250003, "name": "Reverse DLC", "game_type": 1, "first_release_date": 1717200000 },
+                  { "id": 250004, "name": "Free Update", "game_type": 14, "first_release_date": 1717286400 }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                "/v4/multiquery" -> 200 to multiJson
+                else -> 404 to "unexpected"
+            }
+        }
+        val client = clientWith(interceptor)
+
+        val game = requireNotNull(client.getGame(119133L))
+
+        val body = interceptor.requests.first { it.url.encodedPath == "/v4/multiquery" }.bodyText()
+        assertTrue(body.contains("query games \"child_dlcs\" {"))
+        assertTrue(body.contains("where parent_game = 119133 & game_type = (1,2,4,14);"))
+        assertTrue(body.contains("sort first_release_date asc;"))
+        assertTrue(body.contains("limit 20;"))
+
+        assertEquals(
+            listOf(
+                "Shadow of the Erdtree" to "expansion",
+                "Bonus Expansion" to "expansion",
+                "Reverse DLC" to "dlc",
+                "Free Update" to "dlc"
+            ),
+            game.relatedGames.map { it.name to it.relation }
+        )
+    }
+
+    @Test
     fun collectionGamesMapGameTypeToDlcSeriesAndSkipMods() = runBlocking {
         val multiJson = """
             [
@@ -669,6 +724,9 @@ class DirectIgdbClientTest {
                   {
                     "id": 14593,
                     "name": "Hollow Knight",
+                    "dlcs": [
+                      { "id": 200001, "name": "Hollow Knight: Hidden Dreams", "first_release_date": 1500000000 }
+                    ],
                     "collections": [
                       {
                         "name": "Hollow Knight",
@@ -696,7 +754,10 @@ class DirectIgdbClientTest {
 
         val game = requireNotNull(client.getGame(14593L)).toGame()
         assertEquals(
-            listOf("Hollow Knight: Godmaster" to "dlc", "Hollow Knight: Silksong" to "series"),
+            listOf(
+                "Hollow Knight: Hidden Dreams" to "dlc",
+                "Hollow Knight: Silksong" to "series"
+            ),
             game.relatedGames.map { it.name to it.relation }
         )
     }
@@ -838,15 +899,49 @@ class DirectIgdbClientTest {
         val game = requireNotNull(client.getGame(10L)).toGame()
         assertEquals(
             listOf(
-                "Expansion One" to "expansion",
-                "Standalone Exp" to "expansion",
                 "Remake One" to "remake",
                 "Remaster One" to "remaster",
-                "Bundle Edition" to "edition",
-                "Free Update" to "dlc",
                 "Undated Sequel" to "series"
             ),
             game.relatedGames.map { it.name to it.relation }
+        )
+    }
+
+    @Test
+    fun similarGamesExcludeDlcsAndVersionChildren() = runBlocking {
+        val multiJson = """
+            [
+              {
+                "name": "game",
+                "result": [
+                  {
+                    "id": 119133,
+                    "name": "Elden Ring",
+                    "similar_games": [
+                      { "id": 11133, "name": "Dark Souls III", "game_type": 0 },
+                      { "id": 22222, "name": "Elden Ring DLC", "game_type": 1 },
+                      { "id": 33333, "name": "Elden Ring Old Version", "game_type": 0, "version_parent": 119133 },
+                      { "id": 44444, "name": "Demon's Souls Remake", "game_type": 8 }
+                    ]
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val client = clientWith(
+            RecordingInterceptor { request ->
+                when (request.url.encodedPath) {
+                    "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                    "/v4/multiquery" -> 200 to multiJson
+                    else -> 404 to "unexpected"
+                }
+            }
+        )
+
+        val game = requireNotNull(client.getGame(119133L)).toGame()
+        assertEquals(
+            listOf("Dark Souls III", "Demon's Souls Remake"),
+            game.similarGames.map { it.name }
         )
     }
 

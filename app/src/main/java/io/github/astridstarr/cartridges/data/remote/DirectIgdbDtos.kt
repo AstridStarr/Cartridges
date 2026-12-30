@@ -128,7 +128,8 @@ internal fun parseDirectGameDetail(
 internal fun parseDirectGameDetail(
     element: JsonElement,
     versionBlocks: List<JsonElement>,
-    includeNsfw: Boolean = false
+    includeNsfw: Boolean = false,
+    childDlcBlocks: List<JsonElement> = emptyList()
 ): DirectIgdbGameDto? {
     if (element is JsonArray) {
         if (element.isEmpty()) return null
@@ -153,11 +154,22 @@ internal fun parseDirectGameDetail(
                         else -> emptyList()
                     }
                 }.orEmpty()
+            val allChildDlcs = childDlcBlocks + blocks
+                .firstOrNull { it.stringValue("name") == "child_dlcs" }
+                ?.get("result")
+                ?.let { result ->
+                    when (result) {
+                        is JsonArray -> result.toList()
+                        is JsonObject -> listOf(result)
+                        else -> emptyList()
+                    }
+                }.orEmpty()
             return parseDirectIgdbGame(
                 obj = gameObj,
                 parsedTimeToBeat = parseDirectTimeToBeat(ttbObj),
                 versionBlocks = allVersions,
-                includeNsfw = includeNsfw
+                includeNsfw = includeNsfw,
+                childDlcBlocks = allChildDlcs
             )
         }
     }
@@ -185,7 +197,8 @@ internal fun parseDirectGameDetail(
         obj = obj,
         parsedTimeToBeat = embeddedTtb,
         versionBlocks = versionBlocks,
-        includeNsfw = includeNsfw
+        includeNsfw = includeNsfw,
+        childDlcBlocks = childDlcBlocks
     ) ?: throw DirectIgdbException(null, "Malformed IGDB game response")
 }
 
@@ -203,7 +216,8 @@ private fun parseDirectIgdbGame(
     obj: JsonObject,
     parsedTimeToBeat: DirectIgdbTimeToBeatDto? = null,
     versionBlocks: List<JsonElement> = emptyList(),
-    includeNsfw: Boolean = false
+    includeNsfw: Boolean = false,
+    childDlcBlocks: List<JsonElement> = emptyList()
 ): DirectIgdbGameDto? {
     val id = obj["id"]?.longValue()?.takeIf { it > 0L } ?: return null
 
@@ -252,7 +266,7 @@ private fun parseDirectIgdbGame(
         hypes = obj["hypes"]?.intValue(),
         steamAppId = parseDirectSteamAppId(obj),
         timeToBeat = parsedTimeToBeat ?: parseDirectTimeToBeat(obj["time_to_beat"] as? JsonObject),
-        relatedGames = parseDirectRelatedGames(obj, versionBlocks, includeNsfw),
+        relatedGames = parseDirectRelatedGames(obj, versionBlocks, includeNsfw, childDlcBlocks),
         similarGames = parseDirectSimilarGames(obj, includeNsfw),
         gameType = obj["game_type"]?.intValue(),
         versionParent = obj["version_parent"]?.longValue(),
@@ -280,7 +294,8 @@ private fun parseDirectTimeToBeat(obj: JsonObject?): DirectIgdbTimeToBeatDto? {
 private fun parseDirectRelatedGames(
     game: JsonObject,
     versionBlocks: List<JsonElement>,
-    includeNsfw: Boolean = false
+    includeNsfw: Boolean = false,
+    childDlcBlocks: List<JsonElement> = emptyList()
 ): List<DirectIgdbRelatedGameDto> {
     val gameId = game["id"]?.longValue() ?: 0L
     val seen = mutableSetOf(gameId)
@@ -298,13 +313,16 @@ private fun parseDirectRelatedGames(
     push(game["version_parent"], "parent")
     (game["expansions"] as? JsonArray)?.forEach { push(it, "expansion") }
     (game["standalone_expansions"] as? JsonArray)?.forEach { push(it, "expansion") }
+    // Process child_dlcs first so game_type-based relation takes precedence over generic "dlc"
+    childDlcBlocks.forEach { item ->
+        val obj = item as? JsonObject ?: return@forEach
+        val gameType = obj["game_type"]?.intValue()
+        val relation = if (gameType == 2 || gameType == 4) "expansion" else "dlc"
+        push(obj, relation)
+    }
     (game["dlcs"] as? JsonArray)?.forEach { push(it, "dlc") }
     (game["remakes"] as? JsonArray)?.forEach { push(it, "remake") }
     (game["remasters"] as? JsonArray)?.forEach { push(it, "remaster") }
-    versionBlocks.forEach { block ->
-        val obj = block as? JsonObject ?: return@forEach
-        (obj["games"] as? JsonArray)?.forEach { push(it, "edition") }
-    }
     (game["collections"] as? JsonArray)?.forEach { collection ->
         val col = collection as? JsonObject ?: return@forEach
         val games = (col["games"] as? JsonArray)
@@ -312,7 +330,7 @@ private fun parseDirectRelatedGames(
             ?.sortedBy { it["first_release_date"]?.longValue() ?: Long.MAX_VALUE }
             .orEmpty()
         games.forEach { item ->
-            if (isMobileOnlyJsonGame(item)) return@forEach
+            if (!isMainJsonGame(item) || isMobileOnlyJsonGame(item)) return@forEach
             val relation = relationFromCollectionGameType(item["game_type"]?.intValue())
                 ?: return@forEach
             push(item, relation)
@@ -330,7 +348,7 @@ private fun parseDirectSimilarGames(
     val out = mutableListOf<DirectIgdbRelatedGameDto>()
     (game["similar_games"] as? JsonArray)?.forEach { item ->
         val obj = item as? JsonObject ?: return@forEach
-        if (isMobileOnlyJsonGame(obj)) return@forEach
+        if (!isMainJsonGame(obj) || isMobileOnlyJsonGame(obj)) return@forEach
         if (!includeNsfw && isNsfwJsonGame(obj)) return@forEach
         val ref = parseDirectRelatedGame(obj, "similar") ?: return@forEach
         if (!seen.add(ref.id)) return@forEach
@@ -491,14 +509,21 @@ private const val STEAM_WEBSITE_CATEGORY = 13
 private const val MAX_RELATED_GAMES = 24
 private const val MAX_SIMILAR_GAMES = 16
 
+private fun isMainJsonGame(obj: JsonObject): Boolean {
+    val versionParent = obj["version_parent"]
+    if (versionParent != null && versionParent !is JsonNull) return false
+    val gameType = obj["game_type"]?.intValue()
+    if (gameType != null && gameType !in MAIN_GAME_TYPE_IDS) return false
+    return true
+}
+
+private val MAIN_GAME_TYPE_IDS = setOf(0, 8, 9, 10)
+
 private fun relationFromCollectionGameType(gameType: Int?): String? = when (gameType) {
-    1, 14 -> "dlc"
-    2, 4 -> "expansion"
+    0, 10, null -> "series"
     8 -> "remake"
     9 -> "remaster"
-    3, 10, 13 -> "edition"
-    5, 11, 12 -> null
-    else -> "series"
+    else -> null
 }
 
 private val MOBILE_PLATFORM_IDS = setOf(34, 39, 55, 73, 74, 405, 415, 417)
