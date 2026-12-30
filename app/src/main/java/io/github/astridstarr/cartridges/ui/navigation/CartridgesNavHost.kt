@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,6 +65,7 @@ import io.github.astridstarr.cartridges.ui.search.SearchRoute
 import io.github.astridstarr.cartridges.ui.settings.SettingsRoute
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.ui.theme.ProvideAppHaptics
 
 /**
@@ -356,6 +358,10 @@ private fun MainTabShell(
     var selectedTabName by rememberSaveable { mutableStateOf(RootTab.HOME.name) }
     val selectedTab = RootTab.entries.firstOrNull { it.name == selectedTabName } ?: RootTab.HOME
     val stateHolder = rememberSaveableStateHolder()
+    val haptics = LocalAppHaptics.current
+    var homeScrollToTop by rememberSaveable { mutableIntStateOf(0) }
+    var searchScrollToTop by rememberSaveable { mutableIntStateOf(0) }
+    var libraryScrollToTop by rememberSaveable { mutableIntStateOf(0) }
 
     BackHandler(enabled = selectedTab != RootTab.HOME) {
         selectedTabName = RootTab.HOME.name
@@ -371,8 +377,15 @@ private fun MainTabShell(
                     NavigationBarItem(
                         selected = selected,
                         onClick = {
+                            haptics.click()
                             if (!selected) {
                                 selectedTabName = tab.name
+                            } else {
+                                when (tab) {
+                                    RootTab.HOME -> homeScrollToTop++
+                                    RootTab.SEARCH -> searchScrollToTop++
+                                    RootTab.LIBRARY -> libraryScrollToTop++
+                                }
                             }
                         },
                         icon = {
@@ -437,6 +450,7 @@ private fun MainTabShell(
                             onOpenSettings = onOpenSettings,
                             onOpenGame = onOpenGame,
                             onExpandSection = onExpandSection,
+                            scrollToTopTrigger = homeScrollToTop,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -444,6 +458,7 @@ private fun MainTabShell(
                             repository = container.libraryRepository,
                             onOpenSettings = onOpenSettings,
                             onOpenGame = onOpenGame,
+                            scrollToTopTrigger = searchScrollToTop,
                             modifier = Modifier.fillMaxSize()
                         )
 
@@ -451,6 +466,7 @@ private fun MainTabShell(
                             repository = container.libraryRepository,
                             onOpenSettings = onOpenSettings,
                             onOpenGame = onOpenGame,
+                            scrollToTopTrigger = libraryScrollToTop,
                             modifier = Modifier.fillMaxSize()
                         )
                     }

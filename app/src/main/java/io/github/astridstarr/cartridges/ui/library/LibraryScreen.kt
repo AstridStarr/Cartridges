@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,7 +40,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -66,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -81,7 +83,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.LibrarySkeleton
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
@@ -92,6 +96,7 @@ fun LibraryRoute(
     repository: LibraryRepository,
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
+    scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val viewModel: LibraryViewModel = viewModel(
@@ -111,6 +116,7 @@ fun LibraryRoute(
         onErrorShown = viewModel::consumeError,
         onOpenSettings = onOpenSettings,
         onOpenGame = onOpenGame,
+        scrollToTopTrigger = scrollToTopTrigger,
         modifier = modifier
     )
 }
@@ -128,10 +134,25 @@ fun LibraryScreen(
     onErrorShown: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
+    scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val listState = rememberLazyListState()
+    var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
+
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > lastHandledTrigger) {
+            lastHandledTrigger = scrollToTopTrigger
+            if (listState.firstVisibleItemIndex != 0 ||
+                listState.firstVisibleItemScrollOffset != 0
+            ) {
+                listState.animateScrollToItem(0)
+            }
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
 
     LaunchedEffect(errorMessage) {
         if (errorMessage != null) {
@@ -207,6 +228,7 @@ fun LibraryScreen(
                     2 -> FilteredEmptyState(onClearFilters = onClearFilters)
                     else -> LibraryContent(
                         state = state,
+                        listState = listState,
                         onTogglePin = onTogglePin,
                         onOpenGame = onOpenGame,
                         modifier = Modifier.fillMaxSize()
@@ -222,6 +244,7 @@ private fun SortMenu(
     currentSort: LibrarySort,
     onSortChange: (LibrarySort) -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     var expanded by rememberSaveable { mutableStateOf(false) }
 
     Box {
@@ -245,6 +268,7 @@ private fun SortMenu(
                         )
                     },
                     onClick = {
+                        haptics.click()
                         expanded = false
                         onSortChange(sort)
                     },
@@ -306,6 +330,7 @@ private fun StatusFilterRow(
     selectedStatus: GameStatus?,
     onStatusFilterChange: (GameStatus?) -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -313,7 +338,10 @@ private fun StatusFilterRow(
         item(key = "all") {
             FilterChip(
                 selected = selectedStatus == null,
-                onClick = { onStatusFilterChange(null) },
+                onClick = {
+                    haptics.click()
+                    onStatusFilterChange(null)
+                },
                 label = { Text(stringResource(R.string.library_status_all)) }
             )
         }
@@ -323,7 +351,10 @@ private fun StatusFilterRow(
         ) { status ->
             FilterChip(
                 selected = selectedStatus == status,
-                onClick = { onStatusFilterChange(status) },
+                onClick = {
+                    haptics.click()
+                    onStatusFilterChange(status)
+                },
                 label = { Text(status.displayName) }
             )
         }
@@ -333,11 +364,13 @@ private fun StatusFilterRow(
 @Composable
 private fun LibraryContent(
     state: LibraryUiState,
+    listState: LazyListState,
     onTogglePin: (String) -> Unit,
     onOpenGame: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -433,6 +466,7 @@ private fun PinnedGameCard(
     onTogglePin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalAppHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     ElevatedCard(
         onClick = onOpen,
@@ -453,7 +487,10 @@ private fun PinnedGameCard(
                     modifier = Modifier.fillMaxSize()
                 )
                 IconButton(
-                    onClick = onTogglePin,
+                    onClick = {
+                        haptics.toggle(!game.isPinned)
+                        onTogglePin()
+                    },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .size(48.dp)
@@ -510,6 +547,7 @@ private fun LibraryGameCard(
     onTogglePin: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalAppHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     OutlinedCard(
         onClick = onOpen,
@@ -560,7 +598,12 @@ private fun LibraryGameCard(
                     }
                 }
             }
-            IconButton(onClick = onTogglePin) {
+            IconButton(
+                onClick = {
+                    haptics.toggle(!game.isPinned)
+                    onTogglePin()
+                }
+            ) {
                 Icon(
                     imageVector = Icons.Filled.PushPin,
                     contentDescription = stringResource(
@@ -636,12 +679,7 @@ private fun RatingLabel(rating: Float) {
 
 @Composable
 private fun LoadingState() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        CircularProgressIndicator()
-    }
+    LibrarySkeleton()
 }
 
 @Composable

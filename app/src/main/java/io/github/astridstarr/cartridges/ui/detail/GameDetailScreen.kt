@@ -53,7 +53,6 @@ import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.filled.StarBorder
@@ -62,7 +61,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -82,6 +80,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
@@ -108,8 +107,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
+import io.github.astridstarr.cartridges.ui.components.DetailMediaSkeleton
+import io.github.astridstarr.cartridges.ui.components.DetailSectionSkeleton
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.GameDetailFullSkeleton
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
+import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.remote.IgdbImageUrls
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
@@ -186,6 +190,7 @@ fun GameDetailScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val haptics = LocalAppHaptics.current
     val undoLabel = stringResource(R.string.detail_undo)
     var showRemoveConfirm by rememberSaveable { mutableStateOf(false) }
 
@@ -227,6 +232,7 @@ fun GameDetailScreen(
                 TextButton(
                     onClick = {
                         showRemoveConfirm = false
+                        haptics.reject()
                         onRemoveFromLibrary()
                     },
                     colors = ButtonDefaults.textButtonColors(
@@ -267,24 +273,6 @@ fun GameDetailScreen(
                             contentDescription = stringResource(R.string.detail_back)
                         )
                     }
-                },
-                actions = {
-IconButton(
-                        onClick = onRefresh,
-                        enabled = !state.isRefreshing && state.game != null
-                    ) {
-                        if (state.isRefreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.detail_refresh)
-                            )
-                        }
-                    }
                 }
             )
         },
@@ -313,42 +301,57 @@ IconButton(
                         onRetry = onRetry
                     )
                     else -> state.game?.let { loadedGame ->
-                        DetailContent(
-                    state = state,
-                    game = loadedGame,
-                    onOpenGame = onOpenGame,
-                    onAddToLibrary = onAddToLibrary,
-                    onRemoveFromLibrary = {
-                        if (state.hasUserData) {
-                            showRemoveConfirm = true
-                        } else {
-                            onRemoveFromLibrary()
+                        PullToRefreshBox(
+                            isRefreshing = state.isRefreshing,
+                            onRefresh = {
+                                haptics.click()
+                                onRefresh()
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            DetailContent(
+                                state = state,
+                                game = loadedGame,
+                                onOpenGame = onOpenGame,
+                                onAddToLibrary = {
+                                    haptics.confirm()
+                                    onAddToLibrary()
+                                },
+                                onRemoveFromLibrary = {
+                                    if (state.hasUserData) {
+                                        showRemoveConfirm = true
+                                    } else {
+                                        haptics.reject()
+                                        onRemoveFromLibrary()
+                                    }
+                                },
+                                onStatusChange = { status ->
+                                    haptics.click()
+                                    onStatusChange(status)
+                                },
+                                onRatingChange = { rating ->
+                                    if (rating != null) {
+                                        haptics.confirm()
+                                    } else {
+                                        haptics.click()
+                                    }
+                                    onRatingChange(rating)
+                                },
+                                onTogglePin = {
+                                    haptics.toggle(!loadedGame.isPinned)
+                                    onTogglePin()
+                                },
+                                onNotesChange = onNotesChange,
+                                onSaveNotes = onSaveNotes,
+                                onCompletionHoursChange = onCompletionHoursChange,
+                                onSaveCompletionHours = {
+                                    haptics.confirm()
+                                    onSaveCompletionHours()
+                                }
+                            )
                         }
-                    },
-                    onStatusChange = onStatusChange,
-                    onRatingChange = onRatingChange,
-                    onTogglePin = onTogglePin,
-                    onNotesChange = onNotesChange,
-                    onSaveNotes = onSaveNotes,
-                    onCompletionHoursChange = onCompletionHoursChange,
-                            onSaveCompletionHours = onSaveCompletionHours
-                        )
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = state.isHydrating && !state.isLoading,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(180)),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-            ) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                )
             }
         }
     }
@@ -369,6 +372,7 @@ private fun DetailContent(
     onCompletionHoursChange: (String) -> Unit,
     onSaveCompletionHours: () -> Unit
 ) {
+    val skeletonBrush = rememberSkeletonBrush()
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
@@ -386,9 +390,17 @@ private fun DetailContent(
             item(key = "screenshots") {
                 MediaSection(game = game)
             }
+        } else if (state.isHydrating) {
+            item(key = "media_skeleton") {
+                DetailMediaSkeleton(brush = skeletonBrush)
+            }
         }
 
-        if (!state.isHydrating || !game.summary.isNullOrBlank()) {
+        if (state.isHydrating && game.summary.isNullOrBlank()) {
+            item(key = "description_skeleton") {
+                DetailSectionSkeleton(lines = 4, brush = skeletonBrush)
+            }
+        } else if (!state.isHydrating || !game.summary.isNullOrBlank()) {
             item(key = "description") {
                 SectionCard(
                     title = stringResource(R.string.detail_description),
@@ -426,8 +438,14 @@ private fun DetailContent(
             }
         }
 
-        item(key = "protondb") {
-            ProtonDbSection(game = game)
+        if (!state.isHydrating || game.protonDbTier != null) {
+            item(key = "protondb") {
+                ProtonDbSection(game = game)
+            }
+        } else {
+            item(key = "protondb_skeleton") {
+                DetailSectionSkeleton(lines = 2, brush = skeletonBrush)
+            }
         }
 
         item(key = "library") {
@@ -1380,12 +1398,7 @@ private fun SectionTitle(
 
 @Composable
 private fun DetailLoadingState() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        CircularProgressIndicator()
-    }
+    GameDetailFullSkeleton()
 }
 
 @Composable

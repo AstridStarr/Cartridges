@@ -31,6 +31,7 @@ data class BrowseUiState(
     val sort: BrowseSort = BrowseSort.POPULAR,
     val games: List<Game> = emptyList(),
     val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val nextOffset: Int = 0,
@@ -74,13 +75,15 @@ class BrowseViewModel(
         }
     }
 
-    private fun loadInitial(forceRefresh: Boolean = false) {
+    private fun loadInitial(forceRefresh: Boolean = false, isRefresh: Boolean = false) {
         loadJob?.cancel()
         loadMoreJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.update { state ->
+                val refreshInPlace = isRefresh && state.games.isNotEmpty()
                 state.copy(
-                    isLoading = true,
+                    isLoading = !refreshInPlace,
+                    isRefreshing = refreshInPlace,
                     isLoadingMore = false,
                     errorMessage = null,
                     loadMoreError = null
@@ -99,6 +102,7 @@ class BrowseViewModel(
                     state.copy(
                         games = result.games,
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
                         hasMore = result.hasMore,
                         nextOffset = result.nextOffset,
@@ -112,6 +116,7 @@ class BrowseViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = e.message?.trim()?.takeIf { it.isNotEmpty() }
                             ?: DEFAULT_ERROR_MESSAGE
@@ -166,6 +171,13 @@ class BrowseViewModel(
     /** Retries the initial browse load, bypassing the repository cache. */
     fun retry() {
         loadInitial(forceRefresh = true)
+    }
+
+    /** Refreshes the current browse results in place, bypassing the cache. */
+    fun refresh() {
+        val state = _uiState.value
+        if (state.isLoading || state.isRefreshing) return
+        loadInitial(forceRefresh = true, isRefresh = true)
     }
 
     /** Changes the sort order and reloads from the first page. */

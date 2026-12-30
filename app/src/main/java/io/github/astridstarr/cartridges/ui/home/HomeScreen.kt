@@ -23,17 +23,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -52,7 +52,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -63,6 +66,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.HomeSkeleton
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.remote.IgdbImageUrls
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
@@ -78,6 +83,7 @@ fun HomeRoute(
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
     onExpandSection: (HomeSection) -> Unit,
+    scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val viewModel: HomeViewModel = viewModel(
@@ -94,6 +100,7 @@ fun HomeRoute(
         onRefresh = viewModel::refresh,
         onOpenGame = onOpenGame,
         onExpandSection = onExpandSection,
+        scrollToTopTrigger = scrollToTopTrigger,
         modifier = modifier
     )
 }
@@ -113,10 +120,26 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onOpenGame: (String) -> Unit,
     onExpandSection: (HomeSection) -> Unit,
+    scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val haptics = LocalAppHaptics.current
+    val listState = rememberLazyListState()
+    var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
+
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > lastHandledTrigger) {
+            lastHandledTrigger = scrollToTopTrigger
+            if (listState.firstVisibleItemIndex != 0 ||
+                listState.firstVisibleItemScrollOffset != 0
+            ) {
+                listState.animateScrollToItem(0)
+            }
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
 
     LaunchedEffect(messageEvent?.first) {
         if (messageEvent != null) {
@@ -138,22 +161,6 @@ fun HomeScreen(
                 scrollBehavior = scrollBehavior,
                 title = { Text(stringResource(R.string.home_title)) },
                 actions = {
-                    IconButton(
-                        onClick = onRefresh,
-                        enabled = !state.isRefreshing
-                    ) {
-                        if (state.isRefreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.detail_refresh)
-                            )
-                        }
-                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(
                             imageVector = Icons.Filled.Settings,
@@ -189,11 +196,15 @@ fun HomeScreen(
                     else -> state.feed?.let { feed ->
                         PullToRefreshBox(
                             isRefreshing = state.isRefreshing,
-                            onRefresh = onRefresh,
+                            onRefresh = {
+                                haptics.click()
+                                onRefresh()
+                            },
                             modifier = Modifier.fillMaxSize()
                         ) {
                             HomeFeed(
                                 feed = feed,
+                                listState = listState,
                                 onOpenGame = onOpenGame,
                                 onExpandSection = onExpandSection,
                                 modifier = Modifier.fillMaxSize()
@@ -209,10 +220,12 @@ fun HomeScreen(
 @Composable
 private fun HomeFeed(
     feed: HomeDiscoveryFeed,
+    listState: LazyListState,
     onOpenGame: (String) -> Unit,
     onExpandSection: (HomeSection) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalAppHaptics.current
     val sections = remember(feed) {
         listOf(
             Triple(HomeSection.TRENDING, R.string.home_section_trending, feed.trending),
@@ -226,6 +239,7 @@ private fun HomeFeed(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier,
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -238,7 +252,10 @@ private fun HomeFeed(
                 title = stringResource(titleRes),
                 games = games,
                 onOpenGame = onOpenGame,
-                onSeeAll = { onExpandSection(section) }
+                onSeeAll = {
+                    haptics.click()
+                    onExpandSection(section)
+                }
             )
         }
     }
@@ -348,12 +365,7 @@ private fun HomeCoverCard(
 
 @Composable
 private fun HomeLoadingState() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        CircularProgressIndicator()
-    }
+    HomeSkeleton()
 }
 
 @Composable

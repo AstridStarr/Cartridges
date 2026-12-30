@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -33,7 +31,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -45,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,8 +63,12 @@ import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.HomeSection
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
+import io.github.astridstarr.cartridges.ui.components.BrowseCardSkeleton
+import io.github.astridstarr.cartridges.ui.components.BrowseGridSkeleton
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.ui.theme.pressScale
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -97,6 +99,7 @@ fun BrowseRoute(
         onSortChange = viewModel::onSortChange,
         onLoadMore = viewModel::loadNextPage,
         onRetry = viewModel::retry,
+        onRefresh = viewModel::refresh,
         modifier = modifier
     )
 }
@@ -110,9 +113,11 @@ fun BrowseScreen(
     onSortChange: (BrowseSort) -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val haptics = LocalAppHaptics.current
 
     Scaffold(
         modifier = modifier
@@ -165,11 +170,20 @@ fun BrowseScreen(
                         onRetry = onRetry
                     )
                     state.games.isEmpty() -> BrowseEmptyState()
-                    else -> BrowseGrid(
-                        state = state,
-                        onOpenGame = onOpenGame,
-                        onLoadMore = onLoadMore
-                    )
+                    else -> PullToRefreshBox(
+                        isRefreshing = state.isRefreshing,
+                        onRefresh = {
+                            haptics.click()
+                            onRefresh()
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        BrowseGrid(
+                            state = state,
+                            onOpenGame = onOpenGame,
+                            onLoadMore = onLoadMore
+                        )
+                    }
                 }
             }
         }
@@ -181,6 +195,7 @@ private fun BrowseSortRow(
     selectedSort: BrowseSort,
     onSortChange: (BrowseSort) -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -191,7 +206,10 @@ private fun BrowseSortRow(
         ) { sort ->
             FilterChip(
                 selected = selectedSort == sort,
-                onClick = { onSortChange(sort) },
+                onClick = {
+                    haptics.click()
+                    onSortChange(sort)
+                },
                 label = { Text(sort.displayName) }
             )
         }
@@ -205,6 +223,7 @@ private fun BrowseGrid(
     onLoadMore: () -> Unit
 ) {
     val gridState = rememberLazyGridState()
+    val skeletonBrush = rememberSkeletonBrush()
 
     LaunchedEffect(
         gridState,
@@ -249,13 +268,20 @@ private fun BrowseGrid(
                 onOpen = { onOpenGame(game.id) }
             )
         }
-        if (state.isLoadingMore || state.loadMoreError != null) {
+        if (state.isLoadingMore) {
+            items(
+                count = 3,
+                key = { "browse_skeleton_$it" }
+            ) {
+                BrowseCardSkeleton(brush = skeletonBrush)
+            }
+        }
+        if (state.loadMoreError != null && !state.isLoadingMore) {
             item(
                 key = "browse_footer",
                 span = { GridItemSpan(maxLineSpan) }
             ) {
                 BrowseGridFooter(
-                    isLoadingMore = state.isLoadingMore,
                     errorMessage = state.loadMoreError,
                     onRetry = onLoadMore
                 )
@@ -313,56 +339,29 @@ private fun BrowseCoverCard(
 
 @Composable
 private fun BrowseGridFooter(
-    isLoadingMore: Boolean,
-    errorMessage: String?,
+    errorMessage: String,
     onRetry: () -> Unit
 ) {
-    if (isLoadingMore) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.browse_loading_more),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    } else if (errorMessage != null) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error
-            )
-            TextButton(onClick = onRetry) {
-                Text(stringResource(R.string.browse_retry))
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = errorMessage,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.error
+        )
+        TextButton(onClick = onRetry) {
+            Text(stringResource(R.string.browse_retry))
         }
     }
 }
 
 @Composable
 private fun BrowseLoadingState() {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        CircularProgressIndicator()
-    }
+    BrowseGridSkeleton()
 }
 
 @Composable

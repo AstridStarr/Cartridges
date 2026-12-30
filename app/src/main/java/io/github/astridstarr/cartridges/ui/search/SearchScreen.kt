@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -77,8 +78,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -94,6 +97,10 @@ import io.github.astridstarr.cartridges.domain.model.IgdbFilterCatalog
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.SearchResultCardSkeleton
+import io.github.astridstarr.cartridges.ui.components.SearchResultsSkeleton
+import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.SearchSort
@@ -104,6 +111,7 @@ fun SearchRoute(
     repository: LibraryRepository,
     onOpenSettings: () -> Unit,
     onOpenGame: (String) -> Unit,
+    scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val viewModel: SearchViewModel = viewModel(
@@ -126,6 +134,7 @@ fun SearchRoute(
         onLoadMore = viewModel::loadNextPage,
         onOpenSettings = onOpenSettings,
         onOpenGame = onOpenGame,
+        scrollToTopTrigger = scrollToTopTrigger,
         modifier = modifier
     )
 }
@@ -146,11 +155,27 @@ fun SearchScreen(
     onFiltersChange: (SearchFilters) -> Unit = {},
     onClearFilters: () -> Unit = {},
     onLoadMore: () -> Unit = {},
+    scrollToTopTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val haptics = LocalAppHaptics.current
+    val listState = rememberLazyListState()
+    var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
     var showFilters by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > lastHandledTrigger) {
+            lastHandledTrigger = scrollToTopTrigger
+            if (listState.firstVisibleItemIndex != 0 ||
+                listState.firstVisibleItemScrollOffset != 0
+            ) {
+                listState.animateScrollToItem(0)
+            }
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
 
     LaunchedEffect(messageEvent?.first) {
         if (messageEvent != null) {
@@ -197,7 +222,6 @@ fun SearchScreen(
             ) {
                 SearchField(
                     query = state.query,
-                    isSearching = state.isSearching,
                     onQueryChange = onQueryChange,
                     onClearQuery = onClearQuery,
                     modifier = Modifier.weight(1f)
@@ -212,14 +236,24 @@ fun SearchScreen(
                     }
                 ) {
                     if (!state.filters.isEmpty) {
-                        FilledTonalIconButton(onClick = { showFilters = true }) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                haptics.click()
+                                showFilters = true
+                            }
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Tune,
                                 contentDescription = stringResource(R.string.search_filters)
                             )
                         }
                     } else {
-                        OutlinedIconButton(onClick = { showFilters = true }) {
+                        OutlinedIconButton(
+                            onClick = {
+                                haptics.click()
+                                showFilters = true
+                            }
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Tune,
                                 contentDescription = stringResource(R.string.search_filters)
@@ -263,6 +297,7 @@ fun SearchScreen(
                             onClearFilters = onClearFilters
                         )
                         else -> SearchResultsList(
+                            listState = listState,
                             results = state.results,
                             isSaved = state::isSaved,
                             isAdding = state::isAdding,
@@ -299,7 +334,6 @@ fun SearchScreen(
 @Composable
 private fun SearchField(
     query: String,
-    isSearching: Boolean,
     onQueryChange: (String) -> Unit,
     onClearQuery: () -> Unit,
     modifier: Modifier = Modifier
@@ -320,28 +354,17 @@ private fun SearchField(
                 contentDescription = null
             )
         },
-        trailingIcon = when {
-            query.isNotEmpty() -> {
-                {
-                    IconButton(onClick = onClearQuery) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.search_clear)
-                        )
-                    }
-                }
-            }
-
-            isSearching -> {
-                {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = onClearQuery) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.search_clear)
                     )
                 }
             }
-
-            else -> null
+        } else {
+            null
         }
     )
 }
@@ -352,6 +375,7 @@ private fun SearchSortRow(
     selectedSort: SearchSort,
     onSortChange: (SearchSort) -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -362,7 +386,10 @@ private fun SearchSortRow(
         ) { sort ->
             FilterChip(
                 selected = selectedSort == sort,
-                onClick = { onSortChange(sort) },
+                onClick = {
+                    haptics.click()
+                    onSortChange(sort)
+                },
                 label = { Text(sort.displayName) }
             )
         }
@@ -375,6 +402,7 @@ private fun FilterBottomSheetContent(
     initialFilters: SearchFilters,
     onApply: (SearchFilters) -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     val normalizedInitial = remember(initialFilters) { initialFilters.normalized() }
     var platformIds by remember(normalizedInitial) { mutableStateOf(normalizedInitial.platformIds) }
     var genreIds by remember(normalizedInitial) { mutableStateOf(normalizedInitial.genreIds) }
@@ -422,6 +450,7 @@ private fun FilterBottomSheetContent(
                         FilterChip(
                             selected = option.id in platformIds,
                             onClick = {
+                                haptics.click()
                                 platformIds = if (option.id in platformIds) {
                                     platformIds - option.id
                                 } else {
@@ -443,6 +472,7 @@ private fun FilterBottomSheetContent(
                         FilterChip(
                             selected = option.id in genreIds,
                             onClick = {
+                                haptics.click()
                                 genreIds = if (option.id in genreIds) {
                                     genreIds - option.id
                                 } else {
@@ -491,6 +521,7 @@ private fun FilterBottomSheetContent(
                         FilterChip(
                             selected = parsedFrom == from && parsedTo == to,
                             onClick = {
+                                haptics.click()
                                 yearFromText = from?.toString().orEmpty()
                                 yearToText = to?.toString().orEmpty()
                             },
@@ -544,7 +575,10 @@ private fun FilterBottomSheetContent(
                     ratingOptions.forEach { (rating, label) ->
                         FilterChip(
                             selected = minRating == rating,
-                            onClick = { minRating = rating },
+                            onClick = {
+                                haptics.click()
+                                minRating = rating
+                            },
                             label = { Text(label) }
                         )
                     }
@@ -563,6 +597,7 @@ private fun FilterBottomSheetContent(
         ) {
             OutlinedButton(
                 onClick = {
+                    haptics.click()
                     platformIds = emptySet()
                     genreIds = emptySet()
                     yearFromText = ""
@@ -576,6 +611,7 @@ private fun FilterBottomSheetContent(
             }
             Button(
                 onClick = {
+                    haptics.confirm()
                     onApply(
                         SearchFilters(
                             platformIds = platformIds,
@@ -614,6 +650,7 @@ private fun FilterSection(
 
 @Composable
 private fun SearchResultsList(
+    listState: LazyListState,
     results: List<Game>,
     isSaved: (String) -> Boolean,
     isAdding: (String) -> Boolean,
@@ -624,8 +661,6 @@ private fun SearchResultsList(
     loadMoreError: String?,
     onLoadMore: () -> Unit
 ) {
-    val listState = rememberLazyListState()
-
     LaunchedEffect(
         listState,
         results.size,
@@ -690,23 +725,16 @@ private fun SearchLoadMoreFooter(
     onRetry: () -> Unit
 ) {
     if (isLoadingMore) {
-        Row(
+        val brush = rememberSkeletonBrush()
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.search_loading_more),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            repeat(2) {
+                SearchResultCardSkeleton(brush = brush)
+            }
         }
     } else if (errorMessage != null) {
         Column(
@@ -828,8 +856,12 @@ private fun QuickAddButton(
         }
 
         else -> {
+            val haptics = LocalAppHaptics.current
             FilledTonalButton(
-                onClick = onAddToLibrary,
+                onClick = {
+                    haptics.confirm()
+                    onAddToLibrary()
+                },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(
@@ -864,13 +896,7 @@ private fun SearchCover(
 
 @Composable
 private fun SearchLoadingState() {
-    CenteredStatusState(
-        icon = {
-            CircularProgressIndicator(modifier = Modifier.size(36.dp))
-        },
-        title = stringResource(R.string.search_loading_title),
-        body = stringResource(R.string.search_loading_body)
-    )
+    SearchResultsSkeleton()
 }
 
 @Composable
