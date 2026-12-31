@@ -1,1 +1,1 @@
-Track your game backlog with ratings, notes, pins, and rich metadata.
+Track your video game library and backlog with ratings, notes, and IGDB info.

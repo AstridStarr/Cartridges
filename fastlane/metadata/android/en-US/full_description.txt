@@ -1,24 +1,22 @@
-Cartridges is a personal video game library and backlog tracker built with Material You for Android. Discover games, organize what you own or want to play, and keep your statuses, half-star ratings, personal notes, and completion times in one private, local-first app.
+Cartridges is a Material You Android app for tracking your video game library and backlog. Look up games, organize what you own or want to play, and keep your ratings, notes, and completion times on your device.
 
-DISCOVER, FILTER AND BROWSE
-- Browse Home carousels for Trending, Top Rated, and Most Anticipated games from IGDB, or tap See all to explore paginated lists.
-- Search main games by title with Relevant, Popular, and Newest sorting plus filters for platforms, genres, release period, and minimum IGDB rating.
-- Inspect full game details before adding to your library: cover art, fullscreen swipeable screenshots, trailers, descriptions, release dates, clickable genre/platform/studio tags, IGDB ratings, IGDB Time to Beat estimates, separate DLCs & Expansions and Series carousels, and Similar Games.
-- NSFW content is filtered out by default and can be toggled in Settings.
+Discover and search
+- Browse trending, top-rated, and upcoming games from IGDB.
+- Search by title and filter by platform, genre, release year, or minimum rating.
+- Check cover art, fullscreen screenshots, trailers, time-to-beat estimates, DLCs, series entries, and ProtonDB ratings for Steam games before adding anything to your library.
+- Tap any genre, platform, or studio tag to browse related games.
+- Adult games are hidden by default and can be enabled in Settings.
 
-FLEXIBLE IGDB METADATA & PROTONDB
-- Default Proxy: zero-config IGDB metadata out of the box via the Cartridges Cloudflare Worker.
-- Custom Proxy: point Cartridges to your own self-hosted cartridges-igdb-proxy Worker URL directly in Settings.
-- Direct IGDB (BYOK): enter your own Twitch/IGDB API credentials (encrypted on-device with AndroidKeyStore and excluded from cloud backups) to query IGDB v4 directly.
-- Best-effort ProtonDB Linux compatibility badges for PC games with a Steam App ID.
+Your library
+- Organize games by Backlog, Playing, Completed, On Hold, Dropped, or Wishlist.
+- Rate games from 0.5 to 5.0 stars, log how long it took you to beat them, pin favorites to the top, and keep personal notes.
+- Search, filter by status, and sort your collection by title, rating, status, or date added.
 
-YOUR LIBRARY, YOUR WAY
-- Track each game as Backlog, Playing, Completed, On Hold, Dropped, or Wishlist—with a configurable default status or Ask each time picker.
-- Rate games from 0.5 to 5.0 stars, log personal completion hours, pin favorites to the top of your library, share games, and keep auto-saved personal notes.
-- Filter by status, sort by title, rating, status, or date added, and search your saved collection.
+Game data sources
+- Works out of the box with the default Cartridges IGDB proxy.
+- Supports self-hosted proxies by pasting your own proxy URL in Settings.
+- Supports connecting directly to IGDB using your own Twitch API keys, stored encrypted on your device.
 
-BACKUP AND RESTORE
-Export your entire library to a versioned JSON backup via Android's Storage Access Framework, then restore anytime with Merge or Replace modes.
-
-FREE AND OPEN SOURCE
-Released under GPL-3.0-or-later with no ads, no trackers, no analytics, and no proprietary Google Play Services dependencies. Reproducible-build ready for F-Droid.
+Backup and privacy
+- Export your library to a JSON file anytime, and restore it later by merging or replacing your current list.
+- Free and open source (GPL-3.0-or-later), with no accounts, ads, or trackers.

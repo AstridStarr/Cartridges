@@ -3,19 +3,19 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AstridStarr/Cartridges/actions/workflows/ci.yml">
-    <img src="https://github.com/AstridStarr/Cartridges/actions/workflows/ci.yml/badge.svg" alt="Android CI" />
-  </a>
-  <a href="https://github.com/AstridStarr/Cartridges/releases">
-    <img src="https://img.shields.io/github/v/release/AstridStarr/Cartridges?label=release" alt="Latest Release" />
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later" />
-  </a>
+  An offline-first Android app for tracking your video game library and backlog.
 </p>
 
 <p align="center">
-  A local-first, Material You video game library and backlog tracker for Android.
+  <a href="https://f-droid.org/packages/io.github.astridstarr.cartridges/">
+    <img src="https://f-droid.org/badge/get-it-on.png" alt="Get it on F-Droid" height="75" />
+  </a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/AstridStarr/Cartridges">
+    <img src="assets/badges/obtainium.png" alt="Get it on Obtainium" height="75" />
+  </a>
+  <a href="https://github.com/AstridStarr/Cartridges/releases/latest">
+    <img src="assets/badges/github.png" alt="Get it on GitHub" height="75" />
+  </a>
 </p>
 
 ## Screenshots
@@ -28,38 +28,36 @@
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" alt="Settings" width="18%" />
 </p>
 
-## Features
+## What it does
 
-- **Home discovery & browsing**: Trending, Top Rated, and Most Anticipated IGDB carousels with pull-to-refresh and full paginated **See all** views.
-- **Search & filters**: Main-game search with Relevant, Popular, and Newest sorting plus filters for platforms, genres, release years, and minimum IGDB rating.
-- **Rich game details**: Cover art, fullscreen swipeable screenshots, trailers, descriptions, clickable genre/platform/developer/publisher tags, IGDB ratings, Time to Beat estimates, split **DLCs & Expansions** vs. **Games in This Series** carousels, Similar Games, and best-effort **ProtonDB** Linux compatibility badges.
-- **Personal library tracking**: Backlog, Playing, Completed, On Hold, Dropped, and Wishlist statuses; configurable default add status (or ask each time); half-star ratings; auto-saved notes; pinned favorites; personal completion hours; share sheet; optional haptics; and NSFW toggle (off by default).
-- **Backup & restore**: Versioned JSON export/import via Android's Storage Access Framework with **Merge** and **Replace** modes.
-- **Private & offline-first**: Stored locally in Room on your device. No ads, no trackers, no analytics, and no proprietary Play Services.
+- Browse trending, top-rated, and upcoming games from IGDB.
+- Search by title and filter by platform, genre, release year, or rating.
+- View cover art, fullscreen screenshots, trailers, time-to-beat estimates, DLCs, series entries, and ProtonDB ratings for Steam games.
+- Track games as Backlog, Playing, Completed, On Hold, Dropped, or Wishlist.
+- Add half-star ratings, personal notes, completion times, and pinned favorites.
+- Export and restore your library as a JSON file.
+- Hide adult games by default, with a toggle in Settings.
 
-## Metadata Providers
+Everything stays on your device. There are no accounts, ads, or trackers.
 
-Configure how Cartridges fetches IGDB metadata in **Settings → Metadata provider**:
+## Game data
 
-1. **Default Proxy** *(zero-config)*: Uses the hosted Cartridges Cloudflare Worker out of the box.
-2. **Custom Proxy** *(self-hosted)*: Deploy your own instance of [cartridges-igdb-proxy](https://github.com/AstridStarr/cartridges-igdb-proxy) on Cloudflare Workers and paste its `https://` URL in Settings—no app rebuild required.
-3. **Direct IGDB (BYOK)**: Enter your own Twitch Client ID and Client Secret to talk directly to IGDB v4 (encrypted at rest via AndroidKeyStore and excluded from cloud backups).
+Cartridges pulls game info from IGDB. You can pick how it connects in Settings:
 
-## Installation
+- Default proxy: works out of the box using the hosted Cartridges server.
+- Custom proxy: point the app at your own self-hosted copy of [cartridges-igdb-proxy](https://github.com/AstridStarr/cartridges-igdb-proxy).
+- Direct IGDB: use your own Twitch API keys, saved encrypted on your device.
 
-- **GitHub Releases**: Download the latest APK from the [Releases](https://github.com/AstridStarr/Cartridges/releases) page (also works with [Obtainium](https://github.com/ImranR98/Obtainium) by tracking this repository).
-- **F-Droid**: Configured with Fastlane metadata and reproducible builds (`dependenciesInfo` disabled).
+## Building
 
-## Building from Source
-
-Requires **JDK 21** and the Android SDK matching `compileSdk` in `app/build.gradle.kts`:
+Requires JDK 21 and the Android SDK matching `compileSdk` in `app/build.gradle.kts`.
 
     ./gradlew testDebugUnitTest assembleDebug
 
-## Contributing & Translations
+## Contributing
 
-Bug reports, pull requests, and translations are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and how to submit new language files under `app/src/main/res/values-<lang>/strings.xml`.
+Bug reports, pull requests, and translations are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup notes and how to add a new language.
 
 ## License
 
-Cartridges is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [LICENSE](LICENSE) for full terms.
+Licensed under [GPL-3.0-or-later](LICENSE).

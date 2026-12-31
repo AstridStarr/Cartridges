@@ -21,14 +21,14 @@
     <string name="search_hint">Search for a game</string>
     <string name="search_clear">Clear search</string>
     <string name="search_prompt_title">Find your next game</string>
-    <string name="search_prompt_body">Search by title to pull metadata from your active provider.</string>
+    <string name="search_prompt_body">Search by title to look up games.</string>
     <string name="search_loading_title">Searching games</string>
-    <string name="search_loading_body">Contacting your metadata provider…</string>
+    <string name="search_loading_body">Looking up games…</string>
     <string name="search_no_results_title">No games found</string>
-    <string name="search_no_results_body">No results for “%1$s”. Try a different title.</string>
+    <string name="search_no_results_body">No results for &quot;%1$s&quot;. Try a different title.</string>
     <string name="search_error_title">Search failed</string>
     <string name="search_retry">Try again</string>
-    <string name="search_tier_indicator">Metadata source: %1$s</string>
+    <string name="search_tier_indicator">Source: %1$s</string>
     <string name="search_add_to_library">Add</string>
     <string name="search_adding">Adding…</string>
     <string name="search_in_library">In library</string>
@@ -64,7 +64,7 @@
     </plurals>
     <string name="detail_completion_label">Completion time (hours)</string>
     <string name="detail_completion_placeholder">e.g. 42.5</string>
-    <string name="detail_completion_hint">Enter your personal completion time in hours (leave blank to clear).</string>
+    <string name="detail_completion_hint">Your completion time in hours. Leave blank to clear.</string>
     <string name="detail_completion_invalid">Enter a positive number of hours.</string>
     <string name="detail_completion_save">Save time</string>
     <string name="detail_related">Related Games</string>
@@ -75,11 +75,11 @@
     <string name="detail_add_to_library">Add to library</string>
     <string name="detail_remove_from_library">Remove from library</string>
     <string name="detail_remove_confirm_title">Remove from library?</string>
-    <string name="detail_remove_confirm_body">This will remove %1$s from your library and clear its status, rating, notes, pin, and completion time.</string>
+    <string name="detail_remove_confirm_body">Remove %1$s from your library? This also clears its status, rating, notes, pin, and completion time.</string>
     <string name="detail_remove_confirm_action">Remove</string>
     <string name="detail_remove_cancel">Cancel</string>
     <string name="detail_undo">Undo</string>
-    <string name="detail_add_hint">Add this game to your library to track its status, rating, pin, and personal notes.</string>
+    <string name="detail_add_hint">Add this game to track its status, rating, and notes.</string>
     <string name="detail_status">Status</string>
     <string name="detail_rating">Your Rating</string>
     <string name="detail_not_rated">Not rated</string>
@@ -101,56 +101,56 @@
     <string name="detail_notes_unsaved">Unsaved changes</string>
     <string name="detail_notes_saving">Saving…</string>
     <string name="detail_notes_saved">All changes saved</string>
-    <string name="detail_error_title">Unable to load game</string>
-    <string name="detail_error_body">This game could not be loaded right now.</string>
+    <string name="detail_error_title">Couldn\'t load game</string>
+    <string name="detail_error_body">Try again in a moment.</string>
     <string name="detail_retry">Try again</string>
     <string name="settings_title">Settings</string>
     <string name="settings_back">Back</string>
-    <string name="settings_metadata_section">Metadata provider</string>
-    <string name="settings_metadata_description">Choose how Cartridges looks up game metadata.</string>
-    <string name="settings_provider_mode_label">Provider mode</string>
-    <string name="settings_byok_label">Direct IGDB (BYOK)</string>
+    <string name="settings_metadata_section">Game data</string>
+    <string name="settings_metadata_description">Choose how Cartridges looks up game info.</string>
+    <string name="settings_provider_mode_label">Data source</string>
+    <string name="settings_byok_label">Direct IGDB</string>
     <string name="settings_client_id_label">Twitch Client ID</string>
     <string name="settings_client_secret_label">Twitch Client Secret</string>
-    <string name="settings_byok_helper">Required for Direct IGDB (BYOK) mode. Stored only on this device.</string>
+    <string name="settings_byok_helper">Needed for Direct IGDB. Saved only on this device.</string>
     <string name="settings_show_secret">Show client secret</string>
     <string name="settings_hide_secret">Hide client secret</string>
     <string name="settings_save">Save settings</string>
     <string name="settings_saving">Saving…</string>
     <string name="settings_clear_credentials">Clear saved credentials</string>
     <string name="settings_backup_section">Backup &amp; Restore</string>
-    <string name="settings_backup_description">Export your entire library—including statuses, ratings, notes, pins, ProtonDB data, and completion times—to a JSON file, or restore a previous backup using Android\'s file picker.</string>
+    <string name="settings_backup_description">Save your library to a JSON file, or restore a previous backup.</string>
     <string name="settings_export">Export JSON backup</string>
     <string name="settings_exporting">Exporting…</string>
     <string name="settings_import">Import JSON backup</string>
     <string name="settings_importing">Importing…</string>
     <string name="settings_import_dialog_title">Import backup</string>
-    <string name="settings_import_dialog_body">Choose how the selected backup should be applied to your library.</string>
+    <string name="settings_import_dialog_body">Choose how to restore this backup.</string>
     <string name="settings_import_merge_title">Merge with library</string>
-    <string name="settings_import_merge_description">Adds new games, updates matching games when the backup is newer, and keeps local games not in the backup.</string>
+    <string name="settings_import_merge_description">Adds new games, updates newer entries, and keeps the rest of your library.</string>
     <string name="settings_import_replace_title">Replace library</string>
-    <string name="settings_import_replace_description">Deletes your current library and restores exactly the games in the backup.</string>
+    <string name="settings_import_replace_description">Replaces your current library with the games in this backup.</string>
     <string name="settings_import_confirm">Import</string>
     <string name="settings_import_cancel">Cancel</string>
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>
     <string name="home_title">Your Home</string>
-    <string name="home_error_title">Unable to load the Home feed</string>
-    <string name="home_error_body">The Home discovery feed could not be loaded right now.</string>
+    <string name="home_error_title">Couldn\'t load Home</string>
+    <string name="home_error_body">Check your connection and try again.</string>
     <string name="home_retry">Try again</string>
     <string name="home_cover_description">%1$s cover art</string>
     <string name="settings_content_section">Content</string>
     <string name="settings_show_nsfw_title">Show NSFW games</string>
-    <string name="settings_show_nsfw_description">Include adult and erotic games in Home, Search, and related lists. Off by default.</string>
+    <string name="settings_show_nsfw_description">Include adult games in Home, Search, and related lists.</string>
     <string name="settings_general_section">Library &amp; Feedback</string>
     <string name="settings_default_add_title">Default add to library</string>
-    <string name="settings_default_add_description">Status applied when adding a game to your library. Choose Ask each time to pick a status for every addition.</string>
+    <string name="settings_default_add_description">Status used when adding a game, or pick Ask each time.</string>
     <string name="settings_default_add_ask">Ask each time</string>
     <string name="settings_default_add_dialog_title">Default add to library</string>
     <string name="settings_default_add_cancel">Cancel</string>
     <string name="settings_haptics_title">Haptic feedback</string>
-    <string name="settings_haptics_description">Use subtle vibrations for taps, toggles, and confirmations.</string>
+    <string name="settings_haptics_description">Light vibration for taps and toggles.</string>
     <string name="settings_about_section">About</string>
     <string name="settings_version_label">Version</string>
     <string name="settings_version_value" translatable="false">%1$s (%2$d)</string>
@@ -185,8 +185,8 @@
     <string name="browse_loading_more">Loading more…</string>
     <string name="browse_retry">Try again</string>
     <string name="browse_empty_title">No games found</string>
-    <string name="browse_empty_body">No games match this browse view right now.</string>
-    <string name="browse_error_title">Unable to load games</string>
+    <string name="browse_empty_body">No games found here right now.</string>
+    <string name="browse_error_title">Couldn\'t load games</string>
 
     <!-- Game statuses -->
     <string name="status_backlog">Backlog</string>
@@ -209,16 +209,16 @@
     <string name="sort_browse_newest">Newest</string>
 
     <!-- Metadata provider modes -->
-    <string name="provider_default_proxy_title">Default Proxy</string>
-    <string name="provider_default_proxy_description">Zero-config IGDB metadata through the Cartridges Cloudflare Worker</string>
-    <string name="provider_byok_title">BYOK (Direct IGDB)</string>
-    <string name="provider_byok_description">Personal Twitch/IGDB credentials with direct IGDB v4 requests</string>
-    <string name="provider_custom_proxy_title">Custom Proxy</string>
-    <string name="provider_custom_proxy_description">Use your own self-hosted Cartridges IGDB Cloudflare Worker</string>
-    <string name="settings_custom_proxy_label">Custom Proxy</string>
-    <string name="settings_custom_proxy_url_label">Worker URL</string>
+    <string name="provider_default_proxy_title">Default proxy</string>
+    <string name="provider_default_proxy_description">Works out of the box using the hosted Cartridges server</string>
+    <string name="provider_byok_title">Direct IGDB (your own keys)</string>
+    <string name="provider_byok_description">Connect directly to IGDB with your own Twitch API keys</string>
+    <string name="provider_custom_proxy_title">Custom proxy</string>
+    <string name="provider_custom_proxy_description">Use your own self-hosted Cartridges IGDB proxy</string>
+    <string name="settings_custom_proxy_label">Custom proxy</string>
+    <string name="settings_custom_proxy_url_label">Proxy URL</string>
     <string name="settings_custom_proxy_url_placeholder" translatable="false">https://my-igdb-proxy.workers.dev</string>
-    <string name="settings_custom_proxy_helper">Base URL of your self-hosted Cartridges IGDB Worker (HTTPS).</string>
+    <string name="settings_custom_proxy_helper">HTTPS address of your self-hosted proxy.</string>
 
     <!-- ProtonDB tiers -->
     <string name="protondb_platinum">Platinum</string>
