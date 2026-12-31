@@ -213,6 +213,12 @@
     <string name="provider_default_proxy_description">Zero-config IGDB metadata through the Cartridges Cloudflare Worker</string>
     <string name="provider_byok_title">BYOK (Direct IGDB)</string>
     <string name="provider_byok_description">Personal Twitch/IGDB credentials with direct IGDB v4 requests</string>
+    <string name="provider_custom_proxy_title">Custom Proxy</string>
+    <string name="provider_custom_proxy_description">Use your own self-hosted Cartridges IGDB Cloudflare Worker</string>
+    <string name="settings_custom_proxy_label">Custom Proxy</string>
+    <string name="settings_custom_proxy_url_label">Worker URL</string>
+    <string name="settings_custom_proxy_url_placeholder" translatable="false">https://my-igdb-proxy.workers.dev</string>
+    <string name="settings_custom_proxy_helper">Base URL of your self-hosted Cartridges IGDB Worker (HTTPS).</string>
 
     <!-- ProtonDB tiers -->
     <string name="protondb_platinum">Platinum</string>

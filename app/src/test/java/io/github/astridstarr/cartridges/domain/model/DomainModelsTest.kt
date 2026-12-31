@@ -16,7 +16,7 @@ class DomainModelsTest {
     @Test
     fun metadataSourceContainsOnlyIgdbSources() {
         assertEquals(
-            listOf("DEFAULT_PROXY", "BYOK_IGDB"),
+            listOf("DEFAULT_PROXY", "CUSTOM_PROXY", "BYOK_IGDB"),
             MetadataSource.entries.map { it.name }
         )
     }
@@ -24,7 +24,7 @@ class DomainModelsTest {
     @Test
     fun metadataProviderModeContainsOnlyIgdbModes() {
         assertEquals(
-            listOf("DEFAULT_PROXY", "BYOK_IGDB"),
+            listOf("DEFAULT_PROXY", "CUSTOM_PROXY", "BYOK_IGDB"),
             MetadataProviderMode.entries.map { it.name }
         )
     }

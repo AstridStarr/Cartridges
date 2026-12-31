@@ -55,9 +55,10 @@ class MetadataOrchestratorException(
 )
 
 /**
- * Coordinates the two IGDB metadata providers according to [MetadataProviderMode]:
+ * Coordinates the IGDB metadata providers according to [MetadataProviderMode]:
  *
  * - [MetadataProviderMode.DEFAULT_PROXY]: Cloudflare Worker IGDB proxy ([ProxyIgdbClient])
+ * - [MetadataProviderMode.CUSTOM_PROXY]: Self-hosted Worker IGDB proxy ([ProxyIgdbClient])
  * - [MetadataProviderMode.BYOK_IGDB]: Direct Twitch OAuth2 + IGDB v4 ([DirectIgdbClient])
  */
 class MetadataOrchestrator(
@@ -77,14 +78,21 @@ class MetadataOrchestrator(
     private val tokenCache: TwitchTokenCache = preferences ?: InMemoryTwitchTokenCache(),
     private val settingsProvider: suspend () -> AppSettings = {
         preferences?.getSettings() ?: AppSettings()
+    },
+    private val customProxyClientFactory: (baseUrl: String) -> ProxyIgdbClient = { baseUrl ->
+        ProxyIgdbClient(baseUrl = baseUrl)
     }
 ) {
     @Volatile
     private var cachedDirectIgdb: Triple<String, String, DirectIgdbClient>? = null
 
-    /** Evicts any cached BYOK IGDB client and its held credentials from memory. */
+    @Volatile
+    private var cachedCustomProxy: Pair<String, ProxyIgdbClient>? = null
+
+    /** Evicts any cached BYOK IGDB client and custom proxy client from memory. */
     fun clearCachedClients() {
         cachedDirectIgdb = null
+        cachedCustomProxy = null
     }
 
     suspend fun search(
@@ -122,6 +130,26 @@ class MetadataOrchestrator(
                     hasMore = response.hasMore ?: (response.results.size >= limit),
                     nextOffset = response.nextOffset ?: (offset + response.results.size)
                 )
+            }
+
+            MetadataProviderMode.CUSTOM_PROXY -> {
+                val client = requireCustomProxyClient(settings)
+                execute(MetadataSource.CUSTOM_PROXY) {
+                    val response = client.search(
+                        query = query,
+                        limit = limit,
+                        offset = offset,
+                        sort = sort,
+                        includeNsfw = settings.showNsfw,
+                        filters = normalizedFilters
+                    )
+                    MetadataSearchResult(
+                        games = response.results.map { it.toGame() },
+                        source = MetadataSource.CUSTOM_PROXY,
+                        hasMore = response.hasMore ?: (response.results.size >= limit),
+                        nextOffset = response.nextOffset ?: (offset + response.results.size)
+                    )
+                }
             }
 
             MetadataProviderMode.BYOK_IGDB -> {
@@ -176,6 +204,26 @@ class MetadataOrchestrator(
                 )
             }
 
+            MetadataProviderMode.CUSTOM_PROXY -> {
+                val client = requireCustomProxyClient(settings)
+                execute(MetadataSource.CUSTOM_PROXY) {
+                    val response = client.browse(
+                        section = section,
+                        filters = normalizedFilters,
+                        limit = limit,
+                        offset = offset,
+                        sort = sort,
+                        includeNsfw = settings.showNsfw
+                    )
+                    MetadataSearchResult(
+                        games = response.results.map { it.toGame() },
+                        source = MetadataSource.CUSTOM_PROXY,
+                        hasMore = response.hasMore ?: (response.results.size >= limit),
+                        nextOffset = response.nextOffset ?: (offset + response.results.size)
+                    )
+                }
+            }
+
             MetadataProviderMode.BYOK_IGDB -> {
                 val client = requireDirectIgdbClient(settings)
                 execute(MetadataSource.BYOK_IGDB) {
@@ -205,6 +253,13 @@ class MetadataOrchestrator(
                 defaultProxyClient.fetchHomeDiscovery(limit, settings.showNsfw)
             }
 
+            MetadataProviderMode.CUSTOM_PROXY -> {
+                val client = requireCustomProxyClient(settings)
+                execute(MetadataSource.CUSTOM_PROXY) {
+                    client.fetchHomeDiscovery(limit, settings.showNsfw)
+                }
+            }
+
             MetadataProviderMode.BYOK_IGDB -> {
                 val client = requireDirectIgdbClient(settings)
                 execute(MetadataSource.BYOK_IGDB) {
@@ -226,6 +281,13 @@ class MetadataOrchestrator(
             MetadataProviderMode.DEFAULT_PROXY -> execute(MetadataSource.DEFAULT_PROXY) {
                 defaultProxyClient.getGame(igdbId, settings.showNsfw)?.toGame()
             }?.let { MetadataGameResult(game = it, source = MetadataSource.DEFAULT_PROXY) }
+
+            MetadataProviderMode.CUSTOM_PROXY -> {
+                val client = requireCustomProxyClient(settings)
+                execute(MetadataSource.CUSTOM_PROXY) {
+                    client.getGame(igdbId, settings.showNsfw)?.toGame()
+                }?.let { MetadataGameResult(game = it, source = MetadataSource.CUSTOM_PROXY) }
+            }
 
             MetadataProviderMode.BYOK_IGDB -> {
                 val client = requireDirectIgdbClient(settings)
@@ -264,9 +326,37 @@ class MetadataOrchestrator(
         return created
     }
 
+    private fun requireCustomProxyClient(settings: AppSettings): ProxyIgdbClient {
+        val rawUrl = settings.customProxyUrl.trim()
+        val normalizedUrl = ProxyIgdbClient.normalizeProxyBaseUrl(rawUrl)
+        if (normalizedUrl == null) {
+            val message = if (rawUrl.isEmpty()) {
+                MISSING_CUSTOM_PROXY_MESSAGE
+            } else {
+                INVALID_CUSTOM_PROXY_MESSAGE
+            }
+            throw MetadataOrchestratorException(
+                listOf(
+                    MetadataAttemptFailure(
+                        source = MetadataSource.CUSTOM_PROXY,
+                        message = message
+                    )
+                )
+            )
+        }
+        val cached = cachedCustomProxy
+        if (cached != null && cached.first == normalizedUrl) {
+            return cached.second
+        }
+        val created = customProxyClientFactory(normalizedUrl)
+        cachedCustomProxy = normalizedUrl to created
+        return created
+    }
+
     private fun primarySource(mode: MetadataProviderMode): MetadataSource =
         when (mode) {
             MetadataProviderMode.DEFAULT_PROXY -> MetadataSource.DEFAULT_PROXY
+            MetadataProviderMode.CUSTOM_PROXY -> MetadataSource.CUSTOM_PROXY
             MetadataProviderMode.BYOK_IGDB -> MetadataSource.BYOK_IGDB
         }
 
@@ -291,5 +381,9 @@ class MetadataOrchestrator(
         const val DEFAULT_HOME_LIMIT = ProxyIgdbClient.DEFAULT_HOME_LIMIT
         private const val MISSING_BYOK_MESSAGE =
             "Twitch Client ID and Client Secret are required for Direct IGDB (BYOK)"
+        private const val MISSING_CUSTOM_PROXY_MESSAGE =
+            "Worker URL is required for Custom Proxy"
+        private const val INVALID_CUSTOM_PROXY_MESSAGE =
+            "Worker URL must be a valid HTTPS URL (or HTTP on localhost)"
     }
 }

@@ -143,6 +143,7 @@ fun SettingsRoute(
         onMessageShown = viewModel::consumeMessage,
         onBack = onBack,
         onProviderModeChange = viewModel::onProviderModeChange,
+        onCustomProxyUrlChange = viewModel::onCustomProxyUrlChange,
         onByokClientIdChange = viewModel::onByokClientIdChange,
         onByokClientSecretChange = viewModel::onByokClientSecretChange,
         onShowNsfwChange = viewModel::onShowNsfwChange,
@@ -172,6 +173,7 @@ fun SettingsScreen(
     onMessageShown: () -> Unit,
     onBack: () -> Unit,
     onProviderModeChange: (MetadataProviderMode) -> Unit,
+    onCustomProxyUrlChange: (String) -> Unit = {},
     onByokClientIdChange: (String) -> Unit,
     onByokClientSecretChange: (String) -> Unit,
     onShowNsfwChange: (Boolean) -> Unit,
@@ -283,6 +285,7 @@ fun SettingsScreen(
                                 showClientSecret = !showClientSecret
                             },
                             onProviderModeChange = onProviderModeChange,
+                            onCustomProxyUrlChange = onCustomProxyUrlChange,
                             onByokClientIdChange = onByokClientIdChange,
                             onByokClientSecretChange = onByokClientSecretChange,
                             onSaveSettings = onSaveSettings,
@@ -335,6 +338,7 @@ private fun MetadataProviderCard(
     showClientSecret: Boolean,
     onToggleClientSecretVisibility: () -> Unit,
     onProviderModeChange: (MetadataProviderMode) -> Unit,
+    onCustomProxyUrlChange: (String) -> Unit,
     onByokClientIdChange: (String) -> Unit,
     onByokClientSecretChange: (String) -> Unit,
     onSaveSettings: () -> Unit,
@@ -375,6 +379,46 @@ private fun MetadataProviderCard(
                 )
             }
 
+            AnimatedVisibility(
+                visible = state.providerMode == MetadataProviderMode.CUSTOM_PROXY,
+                enter = fadeIn(tween(220, easing = EmphasizedDecelerateEasing)) +
+                    expandVertically(tween(260, easing = EmphasizedDecelerateEasing)),
+                exit = fadeOut(tween(150, easing = EmphasizedAccelerateEasing)) +
+                    shrinkVertically(tween(200, easing = EmphasizedAccelerateEasing))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_custom_proxy_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    OutlinedTextField(
+                        value = state.customProxyUrl,
+                        onValueChange = onCustomProxyUrlChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = state.canEdit,
+                        singleLine = true,
+                        isError = state.customProxyUrlError != null,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            autoCorrectEnabled = false
+                        ),
+                        label = {
+                            Text(stringResource(R.string.settings_custom_proxy_url_label))
+                        },
+                        placeholder = {
+                            Text(stringResource(R.string.settings_custom_proxy_url_placeholder))
+                        },
+                        supportingText = {
+                            Text(
+                                text = state.customProxyUrlError
+                                    ?: stringResource(R.string.settings_custom_proxy_helper)
+                            )
+                        }
+                    )
+                }
+            }
             AnimatedVisibility(
                 visible = state.providerMode == MetadataProviderMode.BYOK_IGDB,
                 enter = fadeIn(tween(220, easing = EmphasizedDecelerateEasing)) +

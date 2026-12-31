@@ -51,12 +51,15 @@ class AppPreferencesTest {
         val settings = preferences.getSettings()
 
         assertEquals(MetadataProviderMode.DEFAULT_PROXY, settings.providerMode)
+        assertEquals("", settings.customProxyUrl)
+        assertFalse(settings.hasCustomProxyUrl)
         assertEquals("", settings.byokTwitchClientId)
         assertEquals("", settings.byokTwitchClientSecret)
         assertFalse(settings.hasByokCredentials)
         assertTrue(settings.hapticsEnabled)
         assertNull(settings.defaultAddStatus)
         assertEquals(MetadataProviderMode.DEFAULT_PROXY, preferences.providerMode.first())
+        assertEquals("", preferences.customProxyUrl.first())
         assertTrue(preferences.hapticsEnabled.first())
         assertNull(preferences.defaultAddStatus.first())
         assertNull(preferences.getToken())
@@ -67,15 +70,50 @@ class AppPreferencesTest {
         preferences.setProviderMode(MetadataProviderMode.BYOK_IGDB)
         assertEquals(MetadataProviderMode.BYOK_IGDB, preferences.providerMode.first())
 
+        preferences.setProviderMode(MetadataProviderMode.CUSTOM_PROXY)
+        assertEquals(MetadataProviderMode.CUSTOM_PROXY, preferences.providerMode.first())
+        assertEquals(MetadataProviderMode.CUSTOM_PROXY, preferences.getSettings().providerMode)
+
         preferences.setProviderMode(MetadataProviderMode.DEFAULT_PROXY)
         assertEquals(MetadataProviderMode.DEFAULT_PROXY, preferences.providerMode.first())
 
-        listOf("AUTO", "CUSTOM_PROXY", "DIRECT_IGDB", "STEAM_ONLY", "NOT_A_MODE").forEach { raw ->
+        listOf("AUTO", "DIRECT_IGDB", "STEAM_ONLY", "NOT_A_MODE").forEach { raw ->
             dataStore.edit { prefs ->
                 prefs[stringPreferencesKey("provider_mode")] = raw
             }
             assertEquals(MetadataProviderMode.DEFAULT_PROXY, preferences.providerMode.first())
         }
+    }
+
+    @Test
+    fun customProxyUrlIsTrimmedPersistedAndClearable() = runBlocking {
+        preferences.setCustomProxyUrl("  https://my-proxy.example.workers.dev///  ")
+
+        val settings = preferences.getSettings()
+        assertEquals("https://my-proxy.example.workers.dev", settings.customProxyUrl)
+        assertTrue(settings.hasCustomProxyUrl)
+        assertEquals(
+            "https://my-proxy.example.workers.dev",
+            preferences.customProxyUrl.first()
+        )
+
+        preferences.setCustomProxyUrl("   ")
+        val cleared = preferences.getSettings()
+        assertEquals("", cleared.customProxyUrl)
+        assertFalse(cleared.hasCustomProxyUrl)
+        assertEquals("", preferences.customProxyUrl.first())
+    }
+
+    @Test
+    fun customProxyUrlReadsStoredValueTrimmedWithoutTrailingSlash() = runBlocking {
+        dataStore.edit { prefs ->
+            prefs[stringPreferencesKey("custom_proxy_url")] =
+                "  https://self-hosted.example.com/api/  "
+        }
+        assertEquals(
+            "https://self-hosted.example.com/api",
+            preferences.getSettings().customProxyUrl
+        )
     }
 
     @Test

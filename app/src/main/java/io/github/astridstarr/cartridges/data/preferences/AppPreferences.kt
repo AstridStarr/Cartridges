@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.map
 
 data class AppSettings(
     val providerMode: MetadataProviderMode = MetadataProviderMode.DEFAULT_PROXY,
+    val customProxyUrl: String = "",
     val byokTwitchClientId: String = "",
     val byokTwitchClientSecret: String = "",
     val showNsfw: Boolean = false,
@@ -32,16 +33,21 @@ data class AppSettings(
     val hasByokCredentials: Boolean
         get() = byokTwitchClientId.isNotBlank() && byokTwitchClientSecret.isNotBlank()
 
+    val hasCustomProxyUrl: Boolean
+        get() = customProxyUrl.isNotBlank()
+
     override fun toString(): String =
-        "AppSettings(providerMode=$providerMode, byokTwitchClientId=${if (byokTwitchClientId.isBlank()) "" else "REDACTED"}, " +
+        "AppSettings(providerMode=$providerMode, customProxyUrl=$customProxyUrl, " +
+            "byokTwitchClientId=${if (byokTwitchClientId.isBlank()) "" else "REDACTED"}, " +
             "byokTwitchClientSecret=${if (byokTwitchClientSecret.isBlank()) "" else "REDACTED"}, showNsfw=$showNsfw, " +
             "hapticsEnabled=$hapticsEnabled, defaultAddStatus=$defaultAddStatus)"
 }
 
 /**
- * DataStore-backed settings for the two IGDB provider modes
- * ([MetadataProviderMode.DEFAULT_PROXY] and [MetadataProviderMode.BYOK_IGDB]),
- * optional Twitch/IGDB BYOK credentials, and the cached OAuth token.
+ * DataStore-backed settings for the IGDB provider modes
+ * ([MetadataProviderMode.DEFAULT_PROXY], [MetadataProviderMode.CUSTOM_PROXY],
+ * and [MetadataProviderMode.BYOK_IGDB]), optional Twitch/IGDB BYOK credentials,
+ * and the cached OAuth token.
  *
  * Sensitive values (`byok_twitch_client_secret` and `twitch_access_token`) are
  * encrypted at rest through [secretCipher] (AndroidKeyStore AES-256-GCM on
@@ -69,6 +75,9 @@ class AppPreferences(
     val providerMode: Flow<MetadataProviderMode> =
         settings.map { it.providerMode }
 
+    val customProxyUrl: Flow<String> =
+        settings.map { it.customProxyUrl }
+
     val byokTwitchClientId: Flow<String> =
         settings.map { it.byokTwitchClientId }
 
@@ -89,6 +98,17 @@ class AppPreferences(
     suspend fun setProviderMode(mode: MetadataProviderMode) {
         dataStore.edit { prefs ->
             prefs[KEY_PROVIDER_MODE] = mode.name
+        }
+    }
+
+    suspend fun setCustomProxyUrl(url: String) {
+        val normalized = url.trim().trimEnd('/')
+        dataStore.edit { prefs ->
+            if (normalized.isBlank()) {
+                prefs.remove(KEY_CUSTOM_PROXY_URL)
+            } else {
+                prefs[KEY_CUSTOM_PROXY_URL] = normalized
+            }
         }
     }
 
@@ -196,6 +216,7 @@ class AppPreferences(
         }
         return AppSettings(
             providerMode = parseProviderMode(prefs[KEY_PROVIDER_MODE]),
+            customProxyUrl = prefs[KEY_CUSTOM_PROXY_URL]?.trim()?.trimEnd('/').orEmpty(),
             byokTwitchClientId = prefs[KEY_BYOK_CLIENT_ID]?.trim().orEmpty(),
             byokTwitchClientSecret = decryptedSecret,
             showNsfw = prefs[KEY_SHOW_NSFW] ?: false,
@@ -205,14 +226,15 @@ class AppPreferences(
     }
 
     /**
-     * Only the current `DEFAULT_PROXY` and `BYOK_IGDB` values are honored.
-     * Legacy stored values (`AUTO`, `CUSTOM_PROXY`, `DIRECT_IGDB`,
-     * `STEAM_ONLY`) and invalid values migrate safely to `DEFAULT_PROXY`.
+     * Only the current `DEFAULT_PROXY`, `CUSTOM_PROXY`, and `BYOK_IGDB` values
+     * are honored. Legacy stored values (`AUTO`, `DIRECT_IGDB`, `STEAM_ONLY`)
+     * and invalid values migrate safely to `DEFAULT_PROXY`.
      */
     private fun parseProviderMode(raw: String?): MetadataProviderMode {
         val normalized = raw?.trim()?.uppercase() ?: return MetadataProviderMode.DEFAULT_PROXY
         return when (normalized) {
             MetadataProviderMode.DEFAULT_PROXY.name -> MetadataProviderMode.DEFAULT_PROXY
+            MetadataProviderMode.CUSTOM_PROXY.name -> MetadataProviderMode.CUSTOM_PROXY
             MetadataProviderMode.BYOK_IGDB.name -> MetadataProviderMode.BYOK_IGDB
             else -> MetadataProviderMode.DEFAULT_PROXY
         }
@@ -233,6 +255,7 @@ class AppPreferences(
         const val DATA_STORE_NAME = "cartridges_settings"
 
         private val KEY_PROVIDER_MODE = stringPreferencesKey("provider_mode")
+        private val KEY_CUSTOM_PROXY_URL = stringPreferencesKey("custom_proxy_url")
         private val KEY_BYOK_CLIENT_ID = stringPreferencesKey("byok_twitch_client_id")
         private val KEY_BYOK_CLIENT_SECRET = stringPreferencesKey("byok_twitch_client_secret")
         private val KEY_TWITCH_ACCESS_TOKEN = stringPreferencesKey("twitch_access_token")

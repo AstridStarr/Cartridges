@@ -332,12 +332,25 @@ class ProxyIgdbClient(
 
         private val SEARCH_LIST_KEYS = listOf("results", "games", "data", "items")
         private val MAIN_GAME_TYPES = setOf(0, 8, 9, 10)
+        private val LOCAL_HTTP_DEV_HOSTS = setOf("localhost", "127.0.0.1", "10.0.2.2")
 
         val defaultJson: Json = Json {
             ignoreUnknownKeys = true
             coerceInputValues = true
             isLenient = true
             explicitNulls = false
+        }
+
+        fun normalizeProxyBaseUrl(raw: String): String? {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return null
+            val parsed = trimmed.toHttpUrlOrNull() ?: return null
+            if (parsed.query != null || parsed.fragment != null) return null
+            if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+            val isAllowedScheme = parsed.scheme == "https" ||
+                (parsed.scheme == "http" && parsed.host.lowercase() in LOCAL_HTTP_DEV_HOSTS)
+            if (!isAllowedScheme) return null
+            return parsed.toString().trimEnd('/')
         }
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

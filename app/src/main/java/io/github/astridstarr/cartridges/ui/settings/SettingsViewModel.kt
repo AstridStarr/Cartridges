@@ -13,6 +13,7 @@ import io.github.astridstarr.cartridges.data.backup.BackupImportResult
 import io.github.astridstarr.cartridges.data.backup.BackupImportSummary
 import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
+import io.github.astridstarr.cartridges.data.remote.ProxyIgdbClient
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import java.util.concurrent.atomic.AtomicLong
@@ -28,15 +29,17 @@ import kotlinx.coroutines.launch
 /**
  * UI state for the settings screen.
  *
- * The editable draft fields ([providerMode], [byokClientId],
+ * The editable draft fields ([providerMode], [customProxyUrl], [byokClientId],
  * [byokClientSecret]) are loaded once from DataStore and only persisted when
- * the user saves. [byokCredentialsError] carries inline validation feedback. [isExporting] and
+ * the user saves. [byokCredentialsError] and [customProxyUrlError] carry inline validation feedback. [isExporting] and
  * [isImporting] guard SAF backup work while one-shot snackbar feedback flows
  * through [SettingsViewModel.message].
  */
 data class SettingsUiState(
     val isLoading: Boolean = true,
     val providerMode: MetadataProviderMode = MetadataProviderMode.DEFAULT_PROXY,
+    val customProxyUrl: String = "",
+    val customProxyUrlError: String? = null,
     val byokClientId: String = "",
     val byokClientSecret: String = "",
     val byokCredentialsError: String? = null,
@@ -58,6 +61,7 @@ data class SettingsUiState(
 
     override fun toString(): String =
         "SettingsUiState(isLoading=$isLoading, providerMode=$providerMode, " +
+            "customProxyUrl=$customProxyUrl, customProxyUrlError=$customProxyUrlError, " +
             "byokClientId=${if (byokClientId.isBlank()) "" else "REDACTED"}, " +
             "byokClientSecret=${if (byokClientSecret.isBlank()) "" else "REDACTED"}, " +
             "byokCredentialsError=$byokCredentialsError, showNsfw=$showNsfw, " +
@@ -104,6 +108,7 @@ class SettingsViewModel(
                     state.copy(
                         isLoading = false,
                         providerMode = settings.providerMode,
+                        customProxyUrl = settings.customProxyUrl,
                         byokClientId = settings.byokTwitchClientId,
                         byokClientSecret = settings.byokTwitchClientSecret,
                         showNsfw = settings.showNsfw,
@@ -128,8 +133,15 @@ class SettingsViewModel(
         _uiState.update { state ->
             state.copy(
                 providerMode = mode,
-                byokCredentialsError = null
+                byokCredentialsError = null,
+                customProxyUrlError = null
             )
+        }
+    }
+
+    fun onCustomProxyUrlChange(value: String) {
+        _uiState.update { state ->
+            state.copy(customProxyUrl = value, customProxyUrlError = null)
         }
     }
 
@@ -220,6 +232,7 @@ class SettingsViewModel(
 
         val trimmedClientId = current.byokClientId.trim()
         val trimmedClientSecret = current.byokClientSecret.trim()
+        val trimmedCustomProxyUrl = current.customProxyUrl.trim()
 
         val byokError = if (current.providerMode == MetadataProviderMode.BYOK_IGDB) {
             when {
@@ -232,16 +245,37 @@ class SettingsViewModel(
         } else {
             null
         }
-        // When saving Default Proxy mode, clear any incomplete/partial hidden draft
+        val normalizedCustomProxyUrl = ProxyIgdbClient.normalizeProxyBaseUrl(
+            trimmedCustomProxyUrl
+        )
+        val customProxyError = if (current.providerMode == MetadataProviderMode.CUSTOM_PROXY) {
+            when {
+                trimmedCustomProxyUrl.isEmpty() -> CUSTOM_PROXY_REQUIRED_MESSAGE
+                normalizedCustomProxyUrl == null -> INVALID_CUSTOM_PROXY_MESSAGE
+                else -> null
+            }
+        } else {
+            null
+        }
+        val effectiveCustomProxyUrl = when {
+            current.providerMode == MetadataProviderMode.CUSTOM_PROXY ->
+                normalizedCustomProxyUrl.orEmpty()
+
+            trimmedCustomProxyUrl.isEmpty() || normalizedCustomProxyUrl != null ->
+                normalizedCustomProxyUrl.orEmpty()
+
+            // Drop an invalid hidden draft rather than blocking save with an
+            // invisible validation error.
+            else -> ""
+        }
+        // When saving any non-BYOK mode, clear any incomplete/partial hidden draft
         // rather than blocking save with an invisible validation error.
-        val effectiveClientId = if (
-            current.providerMode == MetadataProviderMode.DEFAULT_PROXY &&
+        val partialByokDraft =
             trimmedClientId.isNotEmpty() != trimmedClientSecret.isNotEmpty()
-        ) "" else trimmedClientId
-        val effectiveClientSecret = if (
-            current.providerMode == MetadataProviderMode.DEFAULT_PROXY &&
-            trimmedClientId.isNotEmpty() != trimmedClientSecret.isNotEmpty()
-        ) "" else trimmedClientSecret
+        val clearPartialByok =
+            current.providerMode != MetadataProviderMode.BYOK_IGDB && partialByokDraft
+        val effectiveClientId = if (clearPartialByok) "" else trimmedClientId
+        val effectiveClientSecret = if (clearPartialByok) "" else trimmedClientSecret
 
         if (byokError != null) {
             _uiState.update { state ->
@@ -249,21 +283,31 @@ class SettingsViewModel(
             }
             return
         }
+        if (customProxyError != null) {
+            _uiState.update { state ->
+                state.copy(customProxyUrlError = customProxyError)
+            }
+            return
+        }
 
         _uiState.update { state ->
             state.copy(
                 isSavingSettings = true,
-                byokCredentialsError = null
+                byokCredentialsError = null,
+                customProxyUrlError = null
             )
         }
         viewModelScope.launch {
             try {
                 preferences.setProviderMode(current.providerMode)
+                preferences.setCustomProxyUrl(effectiveCustomProxyUrl)
                 preferences.saveByokCredentials(effectiveClientId, effectiveClientSecret)
                 onSettingsSaved()
                 _uiState.update { state ->
                     state.copy(
                         providerMode = current.providerMode,
+                        customProxyUrl = effectiveCustomProxyUrl,
+                        customProxyUrlError = null,
                         byokClientId = effectiveClientId,
                         byokClientSecret = effectiveClientSecret,
                         byokCredentialsError = null
@@ -288,15 +332,24 @@ class SettingsViewModel(
     fun clearByokCredentials() {
         val current = _uiState.value
         if (current.isLoading || current.isBusy) return
+        val returnedToDefault =
+            current.providerMode == MetadataProviderMode.BYOK_IGDB
+        val nextProviderMode = if (returnedToDefault) {
+            MetadataProviderMode.DEFAULT_PROXY
+        } else {
+            current.providerMode
+        }
         _uiState.update { it.copy(isSavingSettings = true, byokCredentialsError = null) }
         viewModelScope.launch {
             try {
                 preferences.clearByokCredentials()
-                preferences.setProviderMode(MetadataProviderMode.DEFAULT_PROXY)
+                if (returnedToDefault) {
+                    preferences.setProviderMode(MetadataProviderMode.DEFAULT_PROXY)
+                }
                 onSettingsSaved()
                 _uiState.update { state ->
                     state.copy(
-                        providerMode = MetadataProviderMode.DEFAULT_PROXY,
+                        providerMode = nextProviderMode,
                         byokClientId = "",
                         byokClientSecret = "",
                         byokCredentialsError = null
@@ -411,6 +464,10 @@ class SettingsViewModel(
             "Enter both the Twitch Client ID and Client Secret, or leave both blank."
         const val BYOK_REQUIRED_MESSAGE =
             "Twitch Client ID and Client Secret are required for Direct IGDB (BYOK)."
+        const val CUSTOM_PROXY_REQUIRED_MESSAGE =
+            "Worker URL is required for Custom Proxy mode."
+        const val INVALID_CUSTOM_PROXY_MESSAGE =
+            "Enter a valid HTTPS Worker URL (HTTP is allowed only for local development hosts)."
 
         fun factory(
             preferences: AppPreferences,

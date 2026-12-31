@@ -515,6 +515,49 @@ class ProxyIgdbClientTest {
         assertEquals(listOf(13L), feed.topRated.map { it.id })
     }
 
+    @Test
+    fun normalizeProxyBaseUrlAcceptsHttpsAndLocalHttpAndRejectsInvalidForms() {
+        assertEquals(
+            "https://my-proxy.example.workers.dev",
+            ProxyIgdbClient.normalizeProxyBaseUrl(
+                "  https://my-proxy.example.workers.dev///  "
+            )
+        )
+        assertEquals(
+            "https://example.com/proxy",
+            ProxyIgdbClient.normalizeProxyBaseUrl("https://example.com/proxy/")
+        )
+        assertEquals(
+            "http://localhost:8787",
+            ProxyIgdbClient.normalizeProxyBaseUrl("http://localhost:8787/")
+        )
+        assertEquals(
+            "http://127.0.0.1:8787",
+            ProxyIgdbClient.normalizeProxyBaseUrl("http://127.0.0.1:8787")
+        )
+        assertEquals(
+            "http://10.0.2.2:8787",
+            ProxyIgdbClient.normalizeProxyBaseUrl("http://10.0.2.2:8787")
+        )
+
+        listOf(
+            "",
+            "   ",
+            "not a url",
+            "ftp://example.com",
+            "http://example.com",
+            "http://localhost.example.com",
+            "https://example.com?foo=bar",
+            "https://example.com/?foo=bar",
+            "https://example.com/#fragment",
+            "https://user:pass@example.com",
+            "https://user@example.com",
+            "https://"
+        ).forEach { invalid ->
+            assertNull("Expected invalid: $invalid", ProxyIgdbClient.normalizeProxyBaseUrl(invalid))
+        }
+    }
+
     private fun clientWith(interceptor: RecordingInterceptor): ProxyIgdbClient =
         ProxyIgdbClient(
             baseUrl = "https://cartridges-igdb-proxy.cartridges.workers.dev/",

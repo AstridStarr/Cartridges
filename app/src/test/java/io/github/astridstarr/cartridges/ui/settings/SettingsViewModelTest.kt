@@ -120,6 +120,162 @@ class SettingsViewModelTest {
     }
 
     @Test
+    fun loadsPersistedCustomProxySettingsOnInit() = runTest(mainDispatcherRule.testDispatcher) {
+        val setup = TestSetup()
+        setup.preferences.setProviderMode(MetadataProviderMode.CUSTOM_PROXY)
+        setup.preferences.setCustomProxyUrl("  https://my-proxy.workers.dev/  ")
+
+        val viewModel = setup.viewModel()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isLoading)
+        assertEquals(MetadataProviderMode.CUSTOM_PROXY, state.providerMode)
+        assertEquals("https://my-proxy.workers.dev", state.customProxyUrl)
+        assertNull(state.customProxyUrlError)
+    }
+
+    @Test
+    fun customProxyModeRequiresValidUrlBeforeSaving() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.saveSettings()
+            advanceUntilIdle()
+            assertEquals(
+                SettingsViewModel.CUSTOM_PROXY_REQUIRED_MESSAGE,
+                viewModel.uiState.value.customProxyUrlError
+            )
+            assertEquals(0, setup.savedCallbackCount)
+            assertEquals(
+                MetadataProviderMode.DEFAULT_PROXY,
+                setup.preferences.getSettings().providerMode
+            )
+            assertNull(viewModel.message.value)
+
+            viewModel.onCustomProxyUrlChange("http://example.com")
+            assertNull(viewModel.uiState.value.customProxyUrlError)
+            viewModel.saveSettings()
+            advanceUntilIdle()
+            assertEquals(
+                SettingsViewModel.INVALID_CUSTOM_PROXY_MESSAGE,
+                viewModel.uiState.value.customProxyUrlError
+            )
+            assertEquals(0, setup.savedCallbackCount)
+            assertEquals(
+                MetadataProviderMode.DEFAULT_PROXY,
+                setup.preferences.getSettings().providerMode
+            )
+            assertEquals("", setup.preferences.getSettings().customProxyUrl)
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            assertNull(viewModel.uiState.value.customProxyUrlError)
+            viewModel.onCustomProxyUrlChange("  https://my-proxy.workers.dev/  ")
+            viewModel.saveSettings()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull(state.customProxyUrlError)
+            assertEquals("https://my-proxy.workers.dev", state.customProxyUrl)
+            assertEquals(SettingsViewModel.SETTINGS_SAVED_MESSAGE, viewModel.message.value)
+            val stored = setup.preferences.getSettings()
+            assertEquals(MetadataProviderMode.CUSTOM_PROXY, stored.providerMode)
+            assertEquals("https://my-proxy.workers.dev", stored.customProxyUrl)
+            assertEquals(1, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun savingOtherModeClearsInvalidHiddenCustomProxyDraftAndKeepsValidOne() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.preferences.setCustomProxyUrl("https://old-proxy.workers.dev")
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.onCustomProxyUrlChange("http://example.com")
+            viewModel.onProviderModeChange(MetadataProviderMode.DEFAULT_PROXY)
+            viewModel.saveSettings()
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.customProxyUrlError)
+            assertEquals("", viewModel.uiState.value.customProxyUrl)
+            assertEquals(SettingsViewModel.SETTINGS_SAVED_MESSAGE, viewModel.message.value)
+            assertEquals(MetadataProviderMode.DEFAULT_PROXY, setup.preferences.getSettings().providerMode)
+            assertEquals("", setup.preferences.getSettings().customProxyUrl)
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.onCustomProxyUrlChange("  https://new-proxy.workers.dev/  ")
+            viewModel.onProviderModeChange(MetadataProviderMode.DEFAULT_PROXY)
+            viewModel.saveSettings()
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.customProxyUrlError)
+            assertEquals("https://new-proxy.workers.dev", viewModel.uiState.value.customProxyUrl)
+            assertEquals(
+                "https://new-proxy.workers.dev",
+                setup.preferences.getSettings().customProxyUrl
+            )
+            assertEquals(2, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun savingCustomProxyWithPartialByokDraftClearsPartialByokAndDoesNotBlockSave() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.BYOK_IGDB)
+            viewModel.onByokClientIdChange("partial-id-only")
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.onCustomProxyUrlChange("https://my-proxy.workers.dev")
+            viewModel.saveSettings()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertNull(state.byokCredentialsError)
+            assertNull(state.customProxyUrlError)
+            assertEquals(SettingsViewModel.SETTINGS_SAVED_MESSAGE, viewModel.message.value)
+            val stored = setup.preferences.getSettings()
+            assertEquals(MetadataProviderMode.CUSTOM_PROXY, stored.providerMode)
+            assertEquals("https://my-proxy.workers.dev", stored.customProxyUrl)
+            assertEquals("", stored.byokTwitchClientId)
+            assertEquals("", stored.byokTwitchClientSecret)
+            assertEquals(1, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun clearByokCredentialsPreservesCustomProxyMode() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.preferences.setProviderMode(MetadataProviderMode.CUSTOM_PROXY)
+            setup.preferences.setCustomProxyUrl("https://my-proxy.workers.dev")
+            setup.preferences.saveByokCredentials("cid", "csecret")
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.clearByokCredentials()
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(MetadataProviderMode.CUSTOM_PROXY, state.providerMode)
+            assertEquals("https://my-proxy.workers.dev", state.customProxyUrl)
+            assertEquals("", state.byokClientId)
+            assertEquals("", state.byokClientSecret)
+            assertNull(state.byokCredentialsError)
+            assertEquals(SettingsViewModel.CREDENTIALS_CLEARED_MESSAGE, viewModel.message.value)
+            val stored = setup.preferences.getSettings()
+            assertEquals(MetadataProviderMode.CUSTOM_PROXY, stored.providerMode)
+            assertEquals("https://my-proxy.workers.dev", stored.customProxyUrl)
+            assertFalse(stored.hasByokCredentials)
+            assertEquals(1, setup.savedCallbackCount)
+        }
+
+    @Test
     fun saveSettingsPersistsTrimmedFieldsAndShowsSnackbar() =
         runTest(mainDispatcherRule.testDispatcher) {
             val setup = TestSetup()

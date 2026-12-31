@@ -72,12 +72,14 @@ fun HomeSection.localizedLabel(): String = stringResource(labelRes())
 @StringRes
 fun MetadataProviderMode.labelRes(): Int = when (this) {
     MetadataProviderMode.DEFAULT_PROXY -> R.string.provider_default_proxy_title
+    MetadataProviderMode.CUSTOM_PROXY -> R.string.provider_custom_proxy_title
     MetadataProviderMode.BYOK_IGDB -> R.string.provider_byok_title
 }
 
 @StringRes
 fun MetadataProviderMode.descriptionRes(): Int = when (this) {
     MetadataProviderMode.DEFAULT_PROXY -> R.string.provider_default_proxy_description
+    MetadataProviderMode.CUSTOM_PROXY -> R.string.provider_custom_proxy_description
     MetadataProviderMode.BYOK_IGDB -> R.string.provider_byok_description
 }
 

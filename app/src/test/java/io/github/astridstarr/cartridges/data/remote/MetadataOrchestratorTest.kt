@@ -154,6 +154,7 @@ class MetadataOrchestratorTest {
     fun blankQueryReturnsEmptyWithoutNetworkRequest(): Unit = runBlocking {
         val cases = listOf(
             MetadataProviderMode.DEFAULT_PROXY to MetadataSource.DEFAULT_PROXY,
+            MetadataProviderMode.CUSTOM_PROXY to MetadataSource.CUSTOM_PROXY,
             MetadataProviderMode.BYOK_IGDB to MetadataSource.BYOK_IGDB
         )
 
@@ -296,6 +297,111 @@ class MetadataOrchestratorTest {
     }
 
     @Test
+    fun customProxyRoutesSearchBrowseHomeAndDetailThroughConfiguredHost(): Unit = runBlocking {
+        val factoryUrls = mutableListOf<String>()
+        val harness = harness(
+            settings = AppSettings(
+                providerMode = MetadataProviderMode.CUSTOM_PROXY,
+                customProxyUrl = "  $CUSTOM_PROXY_BASE_URL///  "
+            ),
+            customProxyFactoryUrls = factoryUrls
+        ) { request ->
+            when (request.url.encodedPath) {
+                "/search" -> 200 to loadFixture("proxy_search_response.json")
+                "/browse" -> 200 to """
+                    {
+                      "results": [{ "id": 1, "name": "Hades" }],
+                      "has_more": true,
+                      "next_offset": 24
+                    }
+                """.trimIndent()
+                "/home" -> 200 to """
+                    {
+                      "trending": [{ "id": 2, "name": "Bastion" }]
+                    }
+                """.trimIndent()
+                "/game/119133" -> 200 to loadFixture("proxy_game_detail.json")
+                else -> 404 to "unexpected"
+            }
+        }
+
+        val search = harness.orchestrator.search("Elden Ring")
+        assertEquals(MetadataSource.CUSTOM_PROXY, search.source)
+        assertEquals("Elden Ring", search.games.first().title)
+
+        val browse = harness.orchestrator.browse(limit = 24, offset = 0)
+        assertEquals(MetadataSource.CUSTOM_PROXY, browse.source)
+        assertEquals("Hades", browse.games.single().title)
+        assertTrue(browse.hasMore)
+        assertEquals(24, browse.nextOffset)
+
+        val feed = harness.orchestrator.fetchHomeDiscovery(limit = 10)
+        assertEquals("Bastion", feed.trending.single().name)
+
+        val detail = harness.orchestrator.getGame(119133L)
+        assertNotNull(detail)
+        assertEquals(MetadataSource.CUSTOM_PROXY, detail?.source)
+        assertEquals("Elden Ring", detail?.game?.title)
+
+        assertTrue(harness.interceptor.requests.isNotEmpty())
+        assertTrue(
+            harness.interceptor.requests.all { it.url.host == CUSTOM_PROXY_HOST }
+        )
+        assertEquals(listOf(CUSTOM_PROXY_BASE_URL), factoryUrls)
+
+        harness.orchestrator.search("Dark Souls")
+        assertEquals(1, factoryUrls.size)
+
+        harness.orchestrator.clearCachedClients()
+        harness.orchestrator.search("Sekiro")
+        assertEquals(2, factoryUrls.size)
+    }
+
+    @Test
+    fun customProxyRejectsBlankAndInvalidUrlsWithoutNetworkRequest(): Unit = runBlocking {
+        val invalidUrls = listOf(
+            "",
+            "   ",
+            "http://example.com",
+            "https://example.com?foo=bar",
+            "https://example.com/#fragment",
+            "https://user:pass@example.com",
+            "ftp://example.com",
+            "not a url"
+        )
+
+        invalidUrls.forEach { rawUrl ->
+            val harness = harness(
+                settings = AppSettings(
+                    providerMode = MetadataProviderMode.CUSTOM_PROXY,
+                    customProxyUrl = rawUrl
+                )
+            ) { _ -> 500 to "should not be called" }
+
+            val calls: List<suspend () -> Unit> = listOf(
+                { harness.orchestrator.search("Elden Ring") },
+                { harness.orchestrator.browse() },
+                { harness.orchestrator.fetchHomeDiscovery() },
+                { harness.orchestrator.getGame(119133L) }
+            )
+            calls.forEach { call ->
+                var failure: MetadataOrchestratorException? = null
+                try {
+                    call()
+                } catch (e: MetadataOrchestratorException) {
+                    failure = e
+                }
+                assertNotNull(failure)
+                assertEquals(
+                    listOf(MetadataSource.CUSTOM_PROXY),
+                    failure?.failures?.map { it.source }
+                )
+            }
+            assertTrue(harness.interceptor.requests.isEmpty())
+        }
+    }
+
+    @Test
     fun clearCachedClientsForcesNewDirectClientCreation(): Unit = runBlocking {
         var factoryCalls = 0
         val interceptor = RecordingInterceptor { request ->
@@ -332,6 +438,7 @@ class MetadataOrchestratorTest {
 
     private fun harness(
         settings: AppSettings = AppSettings(),
+        customProxyFactoryUrls: MutableList<String>? = null,
         router: (Request) -> Pair<Int, String>
     ): Harness {
         val interceptor = RecordingInterceptor(router)
@@ -351,6 +458,10 @@ class MetadataOrchestratorTest {
                     tokenCache = cache,
                     httpClient = httpClient
                 )
+            },
+            customProxyClientFactory = { baseUrl ->
+                customProxyFactoryUrls?.add(baseUrl)
+                ProxyIgdbClient(baseUrl = baseUrl, httpClient = httpClient)
             }
         )
         return Harness(orchestrator, interceptor)
@@ -411,5 +522,7 @@ class MetadataOrchestratorTest {
     companion object {
         private const val DEFAULT_PROXY_BASE_URL =
             "https://cartridges-igdb-proxy.cartridges.workers.dev"
+        private const val CUSTOM_PROXY_HOST = "my-igdb-proxy.example.workers.dev"
+        private const val CUSTOM_PROXY_BASE_URL = "https://$CUSTOM_PROXY_HOST"
     }
 }
