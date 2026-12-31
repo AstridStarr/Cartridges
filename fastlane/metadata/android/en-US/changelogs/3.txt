@@ -1,0 +1,7 @@
+Cartridges 1.0 — First stable release!
+- New B&W Arcade Crate app icon with monochrome themed support
+- Search filters (platforms, genres, release years, minimum rating) & pagination
+- Expandable Home sections and clickable genre, platform, and studio tags
+- Fullscreen swipeable screenshot viewer & separate DLCs vs. Series sections
+- Custom Proxy mode for self-hosted IGDB Cloudflare Workers
+- Default add-to-library picker, haptic feedback, share sheet & Material 3 motion
