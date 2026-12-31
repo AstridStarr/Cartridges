@@ -85,7 +85,7 @@ fun AddToLibraryDialog(
                         RadioButton(selected = selected, onClick = null)
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = status.displayName,
+                            text = status.localizedLabel(),
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }

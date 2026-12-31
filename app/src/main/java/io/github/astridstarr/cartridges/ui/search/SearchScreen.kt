@@ -102,6 +102,8 @@ import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.SearchResultCardSkeleton
 import io.github.astridstarr.cartridges.ui.components.SearchResultsSkeleton
+import io.github.astridstarr.cartridges.ui.components.localizedGenreFilterName
+import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
@@ -422,7 +424,7 @@ private fun SearchSortRow(
                     haptics.click()
                     onSortChange(sort)
                 },
-                label = { Text(sort.displayName) }
+                label = { Text(sort.localizedLabel()) }
             )
         }
     }
@@ -511,7 +513,7 @@ private fun FilterBottomSheetContent(
                                     genreIds + option.id
                                 }
                             },
-                            label = { Text(option.name) }
+                            label = { Text(localizedGenreFilterName(option.id, option.name)) }
                         )
                     }
                 }

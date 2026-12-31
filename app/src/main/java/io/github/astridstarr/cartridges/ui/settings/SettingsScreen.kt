@@ -88,6 +88,8 @@ import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.ui.components.localizedDescription
+import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import java.time.Instant
 import java.time.ZoneId
@@ -511,11 +513,11 @@ private fun ProviderModeOption(
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = mode.displayName,
+                text = mode.localizedLabel(),
                 style = MaterialTheme.typography.bodyLarge
             )
             Text(
-                text = mode.description,
+                text = mode.localizedDescription(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -622,7 +624,7 @@ private fun GeneralPreferencesCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = state.defaultAddStatus?.displayName
+                        text = state.defaultAddStatus?.localizedLabel()
                             ?: stringResource(R.string.settings_default_add_ask),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
@@ -683,7 +685,7 @@ private fun DefaultAddStatusDialog(
                 )
                 GameStatus.entries.forEach { status ->
                     DefaultAddStatusOption(
-                        title = status.displayName,
+                        title = status.localizedLabel(),
                         selected = selected == status,
                         onSelect = { onSelect(status) }
                     )

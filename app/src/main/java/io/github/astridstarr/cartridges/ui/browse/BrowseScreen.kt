@@ -69,6 +69,7 @@ import io.github.astridstarr.cartridges.ui.components.BrowseCardSkeleton
 import io.github.astridstarr.cartridges.ui.components.BrowseGridSkeleton
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
@@ -135,7 +136,7 @@ fun BrowseScreen(
                 scrollBehavior = scrollBehavior,
                 title = {
                     Text(
-                        text = state.title,
+                        text = state.section?.localizedLabel() ?: state.title,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -226,7 +227,7 @@ private fun BrowseSortRow(
                     haptics.click()
                     onSortChange(sort)
                 },
-                label = { Text(sort.displayName) }
+                label = { Text(sort.localizedLabel()) }
             )
         }
     }

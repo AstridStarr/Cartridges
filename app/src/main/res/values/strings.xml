@@ -1,5 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Cartridges</string>
+    <string name="app_name" translatable="false">Cartridges</string>
     <string name="library_title">Cartridges</string>
     <string name="library_sort">Sort library</string>
     <string name="library_search_hint">Search your library</string>
@@ -39,14 +40,14 @@
     <string name="detail_cover_description">%1$s cover art</string>
     <string name="detail_screenshot_description">%1$s screenshot %2$d</string>
     <string name="detail_screenshot_close">Close screenshot viewer</string>
-    <string name="detail_screenshot_counter">%1$d / %2$d</string>
+    <string name="detail_screenshot_counter" translatable="false">%1$d / %2$d</string>
     <string name="detail_media">Media</string>
     <string name="detail_trailer_description">Play trailer: %1$s</string>
     <string name="detail_description">About</string>
     <string name="detail_no_description">No description available.</string>
     <string name="detail_scores">Scores</string>
     <string name="detail_igdb_rating">IGDB Rating</string>
-    <string name="detail_score_out_of_100">%1$s / 100</string>
+    <string name="detail_score_out_of_100" translatable="false">%1$s / 100</string>
     <string name="detail_protondb">ProtonDB Compatibility</string>
     <string name="detail_protondb_tier_body">Rated %1$s on ProtonDB</string>
     <string name="detail_protondb_none">No ProtonDB reports yet.</string>
@@ -57,6 +58,10 @@
     <string name="detail_ttb_hours">%1$s h</string>
     <string name="detail_completion">Your Completion Time</string>
     <string name="detail_ttb_submissions">Based on %1$d IGDB reports</string>
+    <plurals name="detail_ttb_submissions">
+        <item quantity="one">Based on %1$d IGDB report</item>
+        <item quantity="other">Based on %1$d IGDB reports</item>
+    </plurals>
     <string name="detail_completion_label">Completion time (hours)</string>
     <string name="detail_completion_placeholder">e.g. 42.5</string>
     <string name="detail_completion_hint">Enter your personal completion time in hours (leave blank to clear).</string>
@@ -78,7 +83,7 @@
     <string name="detail_status">Status</string>
     <string name="detail_rating">Your Rating</string>
     <string name="detail_not_rated">Not rated</string>
-    <string name="detail_rating_value">%1$s / 5</string>
+    <string name="detail_rating_value" translatable="false">%1$s / 5</string>
     <string name="detail_clear_rating">Clear rating</string>
     <string name="detail_rate_star">Rate %1$s stars</string>
     <string name="detail_rate_half_star">Rate %1$s stars</string>
@@ -148,7 +153,7 @@
     <string name="settings_haptics_description">Use subtle vibrations for taps, toggles, and confirmations.</string>
     <string name="settings_about_section">About</string>
     <string name="settings_version_label">Version</string>
-    <string name="settings_version_value">%1$s (%2$d)</string>
+    <string name="settings_version_value" translatable="false">%1$s (%2$d)</string>
     <string name="home_section_trending">Trending</string>
     <string name="home_section_top_rated">Top Rated</string>
     <string name="home_section_most_anticipated">Most Anticipated</string>
@@ -161,9 +166,9 @@
     <string name="search_filter_genres">Genres</string>
     <string name="search_filter_release_period">Release period</string>
     <string name="search_filter_release_any">Any</string>
-    <string name="search_filter_release_2020_plus">2020+</string>
-    <string name="search_filter_release_2010_2019">2010–2019</string>
-    <string name="search_filter_release_2000_2009">2000–2009</string>
+    <string name="search_filter_release_2020_plus" translatable="false">2020+</string>
+    <string name="search_filter_release_2010_2019" translatable="false">2010–2019</string>
+    <string name="search_filter_release_2000_2009" translatable="false">2000–2009</string>
     <string name="search_filter_release_pre_2000">Pre-2000</string>
     <string name="search_filter_year_from">From year</string>
     <string name="search_filter_year_to">To year</string>
@@ -182,4 +187,63 @@
     <string name="browse_empty_title">No games found</string>
     <string name="browse_empty_body">No games match this browse view right now.</string>
     <string name="browse_error_title">Unable to load games</string>
+
+    <!-- Game statuses -->
+    <string name="status_backlog">Backlog</string>
+    <string name="status_playing">Playing</string>
+    <string name="status_completed">Completed</string>
+    <string name="status_on_hold">On Hold</string>
+    <string name="status_dropped">Dropped</string>
+    <string name="status_wishlist">Wishlist</string>
+
+    <!-- Sort options -->
+    <string name="sort_library_title">Title</string>
+    <string name="sort_library_date_added">Date added</string>
+    <string name="sort_library_rating">Rating</string>
+    <string name="sort_library_status">Status</string>
+    <string name="sort_search_relevant">Most relevant</string>
+    <string name="sort_search_popular">Most popular</string>
+    <string name="sort_search_newest">Newest</string>
+    <string name="sort_browse_popular">Most popular</string>
+    <string name="sort_browse_rating">Highest rated</string>
+    <string name="sort_browse_newest">Newest</string>
+
+    <!-- Metadata provider modes -->
+    <string name="provider_default_proxy_title">Default Proxy</string>
+    <string name="provider_default_proxy_description">Zero-config IGDB metadata through the Cartridges Cloudflare Worker</string>
+    <string name="provider_byok_title">BYOK (Direct IGDB)</string>
+    <string name="provider_byok_description">Personal Twitch/IGDB credentials with direct IGDB v4 requests</string>
+
+    <!-- ProtonDB tiers -->
+    <string name="protondb_platinum">Platinum</string>
+    <string name="protondb_gold">Gold</string>
+    <string name="protondb_silver">Silver</string>
+    <string name="protondb_bronze">Bronze</string>
+    <string name="protondb_borked">Borked</string>
+    <string name="protondb_native">Native</string>
+    <string name="protondb_pending">Pending</string>
+
+    <!-- Relation badges -->
+    <string name="relation_dlc">DLC</string>
+    <string name="relation_expansion">Expansion</string>
+    <string name="relation_parent">Parent</string>
+    <string name="relation_remake">Remake</string>
+    <string name="relation_remaster">Remaster</string>
+    <string name="relation_edition">Edition</string>
+    <string name="relation_series">Series</string>
+
+    <!-- Filter genres -->
+    <string name="genre_rpg">RPG</string>
+    <string name="genre_adventure">Adventure</string>
+    <string name="genre_shooter">Shooter</string>
+    <string name="genre_indie">Indie</string>
+    <string name="genre_platform">Platform</string>
+    <string name="genre_strategy">Strategy</string>
+    <string name="genre_simulator">Simulator</string>
+    <string name="genre_puzzle">Puzzle</string>
+    <string name="genre_racing">Racing</string>
+    <string name="genre_sport">Sport</string>
+    <string name="genre_fighting">Fighting</string>
+    <string name="genre_hack_and_slash">Hack &amp; Slash</string>
+    <string name="genre_visual_novel">Visual Novel</string>
 </resources>

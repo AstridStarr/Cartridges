@@ -86,6 +86,7 @@ import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.LibrarySkeleton
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
+import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
@@ -264,7 +265,7 @@ private fun SortMenu(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = sort.displayName,
+                            text = sort.localizedLabel(),
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         )
                     },
@@ -356,7 +357,7 @@ private fun StatusFilterRow(
                     haptics.click()
                     onStatusFilterChange(status)
                 },
-                label = { Text(status.displayName) }
+                label = { Text(status.localizedLabel()) }
             )
         }
     }
@@ -653,7 +654,7 @@ private fun StatusPill(status: GameStatus) {
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
     ) {
         Text(
-            text = status.displayName,
+            text = status.localizedLabel(),
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )

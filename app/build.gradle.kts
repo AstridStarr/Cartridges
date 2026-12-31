@@ -42,6 +42,9 @@ android {
         compose = true
         buildConfig = true
     }
+    androidResources {
+        generateLocaleConfig = true
+    }
     dependenciesInfo {
         // Required for F-Droid / reproducible builds: omit Google's encrypted DependencyInfoBlock
         includeInApk = false

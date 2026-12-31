@@ -112,6 +112,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -131,6 +132,8 @@ import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.GameDetailFullSkeleton
 import io.github.astridstarr.cartridges.ui.components.ScreenshotViewerDialog
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
+import io.github.astridstarr.cartridges.ui.components.localizedLabel
+import io.github.astridstarr.cartridges.ui.components.localizedRelationBadge
 import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.remote.IgdbImageUrls
@@ -1069,7 +1072,7 @@ private fun TimeToBeatSection(timeToBeat: IgdbTimeToBeat) {
         timeToBeat.count?.takeIf { it > 0 }?.let { count ->
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.detail_ttb_submissions, count),
+                text = pluralStringResource(R.plurals.detail_ttb_submissions, count, count),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1092,7 +1095,7 @@ private fun ProtonDbSection(game: Game) {
                     Text(
                         text = stringResource(
                             R.string.detail_protondb_tier_body,
-                            tier.displayName
+                            tier.localizedLabel()
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1141,7 +1144,7 @@ private fun ProtonDbBadge(tier: ProtonDbTier) {
         contentColor = content
     ) {
         Text(
-            text = tier.displayName,
+            text = tier.localizedLabel(),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -1179,7 +1182,7 @@ private fun LibrarySection(
                     onClick = {
                         if (!isSelected) onStatusChange(status)
                     },
-                    label = { Text(status.displayName) }
+                    label = { Text(status.localizedLabel()) }
                 )
             }
         }
@@ -1453,7 +1456,7 @@ private fun RelatedGameCard(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
                         Text(
-                            text = formatRelationBadge(ref.relation),
+                            text = localizedRelationBadge(ref.relation),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1679,14 +1682,3 @@ private fun formatScore(value: Float): String =
     } else {
         String.format(Locale.US, "%.1f", value)
     }
-
-private fun formatRelationBadge(raw: String): String = when (raw.trim().lowercase(Locale.US)) {
-    "dlc" -> "DLC"
-    "expansion" -> "Expansion"
-    "parent" -> "Parent"
-    "remake" -> "Remake"
-    "remaster" -> "Remaster"
-    "edition" -> "Edition"
-    "series" -> "Series"
-    else -> raw.trim().replaceFirstChar { it.uppercase(Locale.US) }
-}
