@@ -7,9 +7,6 @@
 </p>
 
 <p align="center">
-  <a href="https://f-droid.org/packages/io.github.astridstarr.cartridges/">
-    <img src="https://f-droid.org/badge/get-it-on.png" alt="Get it on F-Droid" height="75" />
-  </a>
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/AstridStarr/Cartridges">
     <img src="assets/badges/obtainium.png" alt="Get it on Obtainium" height="75" />
   </a>
