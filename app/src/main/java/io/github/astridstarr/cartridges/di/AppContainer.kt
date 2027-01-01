@@ -15,6 +15,9 @@ import io.github.astridstarr.cartridges.data.remote.ProxyIgdbClient
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 
@@ -26,6 +29,10 @@ import okhttp3.OkHttpClient
  */
 class AppContainer(context: Context) {
     private val appContext: Context = context.applicationContext
+
+    val applicationScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
 
     val httpClient: OkHttpClient by lazy {
         val cacheDir = File(appContext.cacheDir, HTTP_CACHE_DIR)
@@ -58,6 +65,9 @@ class AppContainer(context: Context) {
                     tokenCache = tokenCache,
                     httpClient = igdbHttp
                 )
+            },
+            customProxyClientFactory = { baseUrl ->
+                ProxyIgdbClient(baseUrl = baseUrl, httpClient = igdbHttp)
             }
         )
     }

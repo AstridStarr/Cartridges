@@ -316,33 +316,6 @@ class BackupSerializerTest {
                 BackupGame(
                     id = "igdb:1",
                     title = "A",
-                    userCompletionHours = 200_000.0
-                )
-            ) is BackupParseResult.Failure
-        )
-        assertTrue(
-            parseSingle(
-                BackupGame(
-                    id = "igdb:1",
-                    title = "A",
-                    timeToBeat = IgdbTimeToBeat()
-                )
-            ) is BackupParseResult.Failure
-        )
-        assertTrue(
-            parseSingle(
-                BackupGame(
-                    id = "igdb:1",
-                    title = "A",
-                    timeToBeat = IgdbTimeToBeat(normallySeconds = 0)
-                )
-            ) is BackupParseResult.Failure
-        )
-        assertTrue(
-            parseSingle(
-                BackupGame(
-                    id = "igdb:1",
-                    title = "A",
                     relatedGames = listOf(RelatedGameRef(id = 2L, name = "X", relation = "unknown"))
                 )
             ) is BackupParseResult.Failure

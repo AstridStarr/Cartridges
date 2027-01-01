@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -126,6 +127,34 @@ class GameDetailViewModelTest {
             return updated
         }
     }
+
+    @Test
+    fun cachedSavedPreviewInitializesSavedStateAndDraftsBeforeLoad() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.seed(
+                game(
+                    userStatus = GameStatus.PLAYING,
+                    userNotes = "Saved note",
+                    userCompletionHours = 12.5
+                )
+            )
+            setup.repository.observeLibrary().first()
+
+            val viewModel = viewModel(setup)
+            val initial = viewModel.uiState.value
+
+            assertFalse(initial.isLoading)
+            assertTrue(initial.isSaved)
+            assertEquals("Saved note", initial.notesDraft)
+            assertEquals("12.5", initial.completionHoursDraft)
+            assertEquals(GameStatus.PLAYING, initial.game?.userStatus)
+            assertFalse(initial.notesDirty)
+            assertFalse(initial.completionHoursDirty)
+
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isSaved)
+        }
 
     @Test
     fun loadsSavedGameWithFullMetadataAndUserState() = runTest(mainDispatcherRule.testDispatcher) {

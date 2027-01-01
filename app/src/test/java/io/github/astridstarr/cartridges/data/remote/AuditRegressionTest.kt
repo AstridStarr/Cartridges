@@ -11,6 +11,8 @@ import io.github.astridstarr.cartridges.data.local.toEntity
 import io.github.astridstarr.cartridges.data.preferences.AppSettings
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameVideo
+import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
+import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.ui.settings.SettingsUiState
 import java.io.IOException
 import kotlinx.serialization.json.Json
@@ -128,6 +130,136 @@ class AuditRegressionTest {
         assertEquals(
             listOf(GameVideo(name = "Trailer", videoId = "dQw4w9WgXcQ")),
             directUnsafe.videos
+        )
+    }
+
+    @Test
+    fun searchFiltersDropOutOfRangeYearsBeforeSwapping() {
+        val outOfRange = SearchFilters(yearFrom = 1900, yearTo = 2200).normalized()
+        assertNull(outOfRange.yearFrom)
+        assertNull(outOfRange.yearTo)
+        assertEquals(0, SearchFilters(yearFrom = 1900, yearTo = 2200).activeFilterCount)
+
+        val partiallyValid = SearchFilters(yearFrom = 1800, yearTo = 2020).normalized()
+        assertNull(partiallyValid.yearFrom)
+        assertEquals(2020, partiallyValid.yearTo)
+
+        val reversed = SearchFilters(yearFrom = 2024, yearTo = 2020).normalized()
+        assertEquals(2020, reversed.yearFrom)
+        assertEquals(2024, reversed.yearTo)
+    }
+
+    @Test
+    fun strictHttpsUrlValidationRejectsMalformedUrls() {
+        assertNull(IgdbImageUrls.coverUrl("https:///"))
+        assertNull(IgdbImageUrls.coverUrl("https://:bad"))
+        assertNull(IgdbImageUrls.coverUrl("https://"))
+        assertEquals(
+            "https://images.igdb.com/ok.jpg",
+            IgdbImageUrls.coverUrl("http://images.igdb.com/ok.jpg")
+        )
+
+        assertNull(normalizeHttpsUrl("https:///"))
+        assertNull(normalizeHttpsUrl("https://:bad"))
+        assertNull(normalizeHttpsUrl("https://"))
+        assertEquals(
+            "https://images.igdb.com/ok.jpg",
+            normalizeHttpsUrl("http://images.igdb.com/ok.jpg")
+        )
+
+        val serializer = BackupSerializer()
+        fun parseSingle(game: BackupGame): BackupParseResult =
+            serializer.parse(
+                serializer.serializeDocument(
+                    BackupDocument(
+                        schemaVersion = BackupSerializer.CURRENT_SCHEMA_VERSION,
+                        exportedAt = 1L,
+                        games = listOf(game)
+                    )
+                )
+            )
+
+        assertTrue(
+            parseSingle(
+                BackupGame(id = "igdb:1", title = "A", coverUrl = "https:///")
+            ) is BackupParseResult.Failure
+        )
+        assertTrue(
+            parseSingle(
+                BackupGame(id = "igdb:1", title = "A", coverUrl = "https://:bad")
+            ) is BackupParseResult.Failure
+        )
+        assertTrue(
+            parseSingle(
+                BackupGame(
+                    id = "igdb:1",
+                    title = "A",
+                    relatedGames = listOf(
+                        RelatedGameRef(
+                            id = 2L,
+                            name = "X",
+                            coverImageId = "https:///",
+                            relation = "dlc"
+                        )
+                    )
+                )
+            ) is BackupParseResult.Failure
+        )
+        assertTrue(
+            parseSingle(
+                BackupGame(
+                    id = "igdb:1",
+                    title = "A",
+                    relatedGames = listOf(
+                        RelatedGameRef(
+                            id = 2L,
+                            name = "X",
+                            coverImageId = "https://:bad",
+                            relation = "dlc"
+                        )
+                    )
+                )
+            ) is BackupParseResult.Failure
+        )
+        assertTrue(
+            parseSingle(
+                BackupGame(
+                    id = "igdb:1",
+                    title = "A",
+                    coverUrl = "https://images.igdb.com/ok.jpg"
+                )
+            ) is BackupParseResult.Success
+        )
+    }
+
+    @Test
+    fun mapIgdbVideosSortsTrailersByWorkerPriorityBeforeLimiting() {
+        val raw = listOf(
+            "Teaser" to "aaaaaaaaaaa",
+            "Official Trailer" to "bbbbbbbbbbb",
+            "Other Video" to "ccccccccccc",
+            "Launch Trailer" to "ddddddddddd",
+            "Gameplay Trailer" to "eeeeeeeeeee",
+            "Trailer" to "fffffffffff"
+        ) + (1..4).map { index ->
+            "Extra Clip $index" to "gggggggggg$index"
+        }
+
+        val mapped = mapIgdbVideos(raw)
+
+        assertEquals(8, mapped.size)
+        assertEquals(
+            listOf(
+                "Launch Trailer",
+                "Official Trailer",
+                "Gameplay Trailer",
+                "Trailer",
+                "Teaser",
+                "Other Video",
+                "Extra Clip 1",
+                "Extra Clip 2"
+            ),
+            mapped.map { it.name }
         )
     }
 

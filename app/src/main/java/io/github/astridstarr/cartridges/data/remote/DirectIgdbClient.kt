@@ -48,7 +48,7 @@ class DirectIgdbException(
  * IGDB v4 (Apicalypse POST body):
  * - `POST https://api.igdb.com/v4/games`
  * - `POST https://api.igdb.com/v4/multiquery` (Home discovery, detail with
- *   time-to-beat and versions)
+ *   time-to-beat and related games)
  *
  * The bearer token is cached through [TwitchTokenCache] until shortly before
  * expiry, and refreshed automatically if IGDB responds with HTTP 401.
@@ -67,6 +67,13 @@ class DirectIgdbClient(
         get() = clientId.isNotBlank() && clientSecret.isNotBlank()
 
     private val tokenMutex = Mutex()
+    private val trendingPoolMutex = Mutex()
+    private val trendingPoolCache = LinkedHashMap<String, TrendingPoolEntry>()
+
+    private data class TrendingPoolEntry(
+        val games: List<DirectIgdbGameDto>,
+        val cachedAt: Long
+    )
 
     suspend fun search(
         query: String,
@@ -128,6 +135,8 @@ class DirectIgdbClient(
     ): DirectIgdbSearchResponse {
         val whereClauses = buildList {
             add(MAIN_GAME_WHERE)
+            add("cover != null")
+            if (sort == SearchSort.NEWEST) add("first_release_date != null")
             addAll(buildFilterClauses(filters))
             if (!includeNsfw) add(NSFW_APICALYPSE_CLAUSE)
         }
@@ -180,11 +189,6 @@ class DirectIgdbClient(
             appendLine("  fields game_id, hastily, normally, completely, count;")
             append("  where game_id = ").append(id).appendLine(";")
             append("  limit 1;\n")
-            append("};\n")
-            append("query game_versions \"versions\" {\n")
-            appendLine("  fields games.id, games.name, games.cover.image_id, games.first_release_date, games.themes;")
-            append("  where game = ").append(id).appendLine(";")
-            append("  limit 10;\n")
             append("};\n")
             append("query games \"child_dlcs\" {\n")
             appendLine("  fields id, name, cover.image_id, first_release_date, game_type, themes;")
@@ -292,12 +296,6 @@ class DirectIgdbClient(
         )
     }
 
-    suspend fun getHome(
-        limit: Int = DEFAULT_HOME_LIMIT,
-        includeNsfw: Boolean = false
-    ): HomeDiscoveryFeed =
-        fetchHomeDiscovery(limit, includeNsfw)
-
     suspend fun searchGames(
         query: String,
         limit: Int = DEFAULT_LIMIT,
@@ -337,6 +335,39 @@ class DirectIgdbClient(
         includeNsfw: Boolean,
         filters: SearchFilters
     ): DirectIgdbSearchResponse {
+        val cacheKey = "nsfw=$includeNsfw|filters=${filters.cacheKey()}"
+        val now = nowEpochSeconds()
+        val ordered = trendingPoolMutex.withLock {
+            val cached = trendingPoolCache[cacheKey]
+            val age = cached?.let { now - it.cachedAt }
+            if (cached != null && age != null && age in 0L until TRENDING_POOL_TTL_SECONDS) {
+                cached.games
+            } else {
+                if (cached != null) trendingPoolCache.remove(cacheKey)
+                val fetched = fetchTrendingPool(includeNsfw, filters)
+                if (trendingPoolCache.size >= MAX_TRENDING_POOL_CACHE_ENTRIES) {
+                    trendingPoolCache.minByOrNull { it.value.cachedAt }?.key
+                        ?.let(trendingPoolCache::remove)
+                }
+                trendingPoolCache[cacheKey] = TrendingPoolEntry(fetched, now)
+                fetched
+            }
+        }
+        val sliced = ordered.drop(offset).take(limit)
+        return DirectIgdbSearchResponse(
+            results = sliced,
+            total = ordered.size,
+            limit = limit,
+            offset = offset,
+            hasMore = offset + sliced.size < ordered.size,
+            nextOffset = offset + sliced.size
+        )
+    }
+
+    private suspend fun fetchTrendingPool(
+        includeNsfw: Boolean,
+        filters: SearchFilters
+    ): List<DirectIgdbGameDto> {
         val popularBody = buildString {
             appendLine("query popularity_primitives \"popular_ids\" {")
             appendLine("  fields game_id, value;")
@@ -356,9 +387,7 @@ class DirectIgdbClient(
             }
             .distinct()
             .take(TRENDING_POOL_LIMIT)
-        if (popularIds.isEmpty()) {
-            return DirectIgdbSearchResponse(limit = limit, offset = offset)
-        }
+        if (popularIds.isEmpty()) return emptyList()
 
         val whereClauses = buildList {
             add("id = (${popularIds.joinToString(",")})")
@@ -372,26 +401,16 @@ class DirectIgdbClient(
             append("where ").append(whereClauses.joinToString(" & ")).appendLine(";")
             append("limit ").append(popularIds.size).append(";")
         }
-        val hydratePayload = requestIgdb("games", hydrateBody)
-            ?: return DirectIgdbSearchResponse(limit = limit, offset = offset)
+        val hydratePayload = requestIgdb("games", hydrateBody) ?: return emptyList()
         val raw = parseJsonPayload(hydratePayload, "IGDB") { element ->
             parseDirectSearchResponse(element, popularIds.size, 0).results
         }
         val byId = raw.associateBy { it.id }
-        val ordered = popularIds
+        return popularIds
             .mapNotNull { byId[it] }
             .filter {
                 isMainGame(it) && !isMobileOnlyGame(it) && (includeNsfw || !it.isNsfw)
             }
-        val sliced = ordered.drop(offset).take(limit)
-        return DirectIgdbSearchResponse(
-            results = sliced,
-            total = ordered.size,
-            limit = limit,
-            offset = offset,
-            hasMore = offset + sliced.size < ordered.size,
-            nextOffset = offset + sliced.size
-        )
     }
 
     private suspend fun browseGames(
@@ -404,6 +423,33 @@ class DirectIgdbClient(
     ): DirectIgdbSearchResponse {
         val whereClauses = buildList {
             add(MAIN_GAME_WHERE)
+            when (section) {
+                HomeSection.TOP_RATED -> {
+                    add("cover != null")
+                    add("total_rating != null")
+                    add("total_rating_count >= 100")
+                }
+                HomeSection.MOST_ANTICIPATED -> {
+                    val nowSec = nowEpochSeconds()
+                    val horizon = nowSec + ANTICIPATED_HORIZON_DAYS * 86_400L
+                    add("cover != null")
+                    add("first_release_date > $nowSec")
+                    add("first_release_date <= $horizon")
+                    add("hypes != null")
+                }
+                HomeSection.TRENDING -> Unit
+                null -> {
+                    add("cover != null")
+                    when (sort) {
+                        BrowseSort.POPULAR -> Unit
+                        BrowseSort.RATING -> {
+                            add("total_rating != null")
+                            add("total_rating_count >= 10")
+                        }
+                        BrowseSort.NEWEST -> add("first_release_date != null")
+                    }
+                }
+            }
             addAll(buildFilterClauses(filters))
             if (!includeNsfw) add(NSFW_APICALYPSE_CLAUSE)
         }
@@ -502,7 +548,10 @@ class DirectIgdbClient(
         }
     }
 
-    private suspend fun resolveAccessToken(forceRefresh: Boolean): String {
+    private suspend fun resolveAccessToken(
+        forceRefresh: Boolean,
+        failedToken: String? = null
+    ): String {
         ensureCredentials()
         if (!forceRefresh) {
             tokenCache.getToken()
@@ -511,10 +560,21 @@ class DirectIgdbClient(
         }
 
         return tokenMutex.withLock {
+            val cached = tokenCache.getToken()
             if (!forceRefresh) {
-                tokenCache.getToken()
+                cached
                     ?.takeIf { it.isValid(nowEpochSeconds()) }
                     ?.let { return@withLock it.accessToken }
+            } else if (failedToken != null) {
+                if (cached != null &&
+                    cached.isValid(nowEpochSeconds()) &&
+                    cached.accessToken != failedToken
+                ) {
+                    return@withLock cached.accessToken
+                }
+                if (cached?.accessToken == failedToken) {
+                    tokenCache.clearToken()
+                }
             }
             val payload = executeTokenRequest()
             val token = parseTokenResponse(payload)
@@ -592,8 +652,7 @@ class DirectIgdbClient(
             executeIgdbPost(endpoint, body, token, allowNotFound)
         } catch (e: DirectIgdbException) {
             if (e.statusCode != HTTP_UNAUTHORIZED) throw e
-            tokenCache.clearToken()
-            val refreshed = resolveAccessToken(forceRefresh = true)
+            val refreshed = resolveAccessToken(forceRefresh = true, failedToken = token)
             executeIgdbPost(endpoint, body, refreshed, allowNotFound)
         }
     }
@@ -864,6 +923,8 @@ class DirectIgdbClient(
         private const val NSFW_APICALYPSE_CLAUSE = "(themes = null | themes != (42))"
         private const val SEARCH_POOL_LIMIT = 100
         private const val TRENDING_POOL_LIMIT = 200
+        private const val TRENDING_POOL_TTL_SECONDS = 300L
+        private const val MAX_TRENDING_POOL_CACHE_ENTRIES = 16
         private const val ANTICIPATED_HORIZON_DAYS = 730L
         private val IGDB_CONTENT_TYPE = "text/plain; charset=utf-8".toMediaType()
         private val CONTROL_CHARS_REGEX = Regex("[\u0000-\u001F\u007F]")

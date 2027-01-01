@@ -54,7 +54,21 @@ internal fun mapIgdbVideos(rawVideos: List<Pair<String?, String?>>): List<GameVi
             name = name?.trim()?.takeIf { it.isNotEmpty() } ?: "Trailer",
             videoId = code
         )
-    }.distinctBy { it.videoId }.take(8)
+    }.distinctBy { it.videoId }
+        .sortedBy { videoSortPriority(it.name) }
+        .take(8)
+
+private fun videoSortPriority(name: String): Int {
+    val normalized = name.trim().lowercase()
+    return when {
+        normalized.contains("launch trailer") -> 0
+        normalized.contains("official trailer") -> 1
+        normalized.contains("gameplay trailer") -> 2
+        normalized.contains("trailer") -> 3
+        normalized.contains("teaser") -> 4
+        else -> 5
+    }
+}
 
 internal fun resolveIgdbReleaseYear(
     explicitYear: Int?,

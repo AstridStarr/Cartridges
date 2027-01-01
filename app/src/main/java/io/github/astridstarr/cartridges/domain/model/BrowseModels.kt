@@ -80,8 +80,8 @@ data class SearchFilters(
         val trimmedPlatform = platformName?.trim()?.takeIf { it.isNotEmpty() }
         val trimmedGenre = genreName?.trim()?.takeIf { it.isNotEmpty() }
         val trimmedCompany = companyName?.trim()?.takeIf { it.isNotEmpty() }
-        var from = yearFrom
-        var to = yearTo
+        var from = yearFrom?.takeIf { it in MIN_SEARCH_YEAR..MAX_SEARCH_YEAR }
+        var to = yearTo?.takeIf { it in MIN_SEARCH_YEAR..MAX_SEARCH_YEAR }
         if (from != null && to != null && to < from) {
             val swap = from
             from = to
@@ -108,6 +108,11 @@ data class SearchFilters(
             "yearTo=${normalized.yearTo?.toString().orEmpty()}",
             "minRating=${normalized.minRating?.toString().orEmpty()}"
         ).joinToString("|")
+    }
+
+    private companion object {
+        const val MIN_SEARCH_YEAR = 1970
+        const val MAX_SEARCH_YEAR = 2100
     }
 }
 

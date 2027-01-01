@@ -7,6 +7,7 @@ import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
 import io.github.astridstarr.cartridges.domain.model.HomeGameRef
 import io.github.astridstarr.cartridges.domain.model.IgdbTimeToBeat
 import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 fun ProxyIgdbGameDto.toGame(): Game {
     val resolvedCover = IgdbImageUrls.coverUrl(coverImageId)
@@ -89,23 +90,17 @@ internal fun normalizeHttpsUrl(raw: String?): String? {
     if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return null
     val httpsPrefix = "https://"
     val httpPrefix = "http://"
-    return when {
+    val candidate = when {
         trimmed.startsWith(httpsPrefix, ignoreCase = true) ->
-            if (trimmed.length > httpsPrefix.length) {
-                httpsPrefix + trimmed.substring(httpsPrefix.length)
-            } else {
-                null
-            }
+            httpsPrefix + trimmed.substring(httpsPrefix.length)
 
         trimmed.startsWith(httpPrefix, ignoreCase = true) ->
-            if (trimmed.length > httpPrefix.length) {
-                httpsPrefix + trimmed.substring(httpPrefix.length)
-            } else {
-                null
-            }
+            httpsPrefix + trimmed.substring(httpPrefix.length)
 
-        else -> null
+        else -> return null
     }
+    val parsed = candidate.toHttpUrlOrNull() ?: return null
+    return candidate.takeIf { parsed.isHttps }
 }
 
 private fun ProxyIgdbGameDto.resolveDevelopers(): List<String> {

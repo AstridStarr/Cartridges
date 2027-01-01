@@ -2,6 +2,8 @@
 
 package io.github.astridstarr.cartridges.data.remote
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 /**
  * Builders for IGDB image CDN URLs exposed through the Tier 1 proxy and BYOK
  * IGDB responses.
@@ -28,14 +30,13 @@ object IgdbImageUrls {
         val raw = imageId?.trim().orEmpty()
         if (raw.isEmpty() || raw.any { it.isWhitespace() || it.isISOControl() }) return null
         if (raw.startsWith("https://", ignoreCase = true)) {
-            return raw.takeIf { it.length > "https://".length }
+            val parsed = raw.toHttpUrlOrNull() ?: return null
+            return raw.takeIf { parsed.isHttps }
         }
         if (raw.startsWith("http://", ignoreCase = true)) {
-            return if (raw.length > "http://".length) {
-                "https://" + raw.substring("http://".length)
-            } else {
-                null
-            }
+            val upgraded = "https://" + raw.substring("http://".length)
+            val parsed = upgraded.toHttpUrlOrNull() ?: return null
+            return upgraded.takeIf { parsed.isHttps }
         }
         if (raw.contains("://") || raw.contains("..")) return null
 

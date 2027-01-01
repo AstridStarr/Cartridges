@@ -33,6 +33,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
+data class CachedGamePreview(
+    val game: Game,
+    val isSaved: Boolean
+)
+
 /**
  * Single data-access facade for the Cartridges library.
  *
@@ -116,11 +121,18 @@ class LibraryRepository(
      * screen can render the cover, title, and release year on frame 0 with zero
      * spinner flash during the opening transition.
      */
-    fun getCachedGamePreview(gameId: String): Game? {
-        librarySnapshotById[gameId]?.let { return it.asMetadataPreview() }
+    fun getCachedGamePreview(gameId: String): Game? =
+        getCachedGamePreviewState(gameId)?.game
+
+    fun getCachedGamePreviewState(gameId: String): CachedGamePreview? {
+        librarySnapshotById[gameId]?.let { saved ->
+            return CachedGamePreview(saved, isSaved = true)
+        }
         val now = clock()
-        return cacheGet(detailCache, gameId, now)?.game
+        val preview = cacheGet(detailCache, gameId, now)?.game
             ?: cacheGet(metadataCache, gameId, now)
+            ?: return null
+        return CachedGamePreview(preview, isSaved = false)
     }
 
     fun observeSavedGameIds(): Flow<Set<String>> =
@@ -444,12 +456,15 @@ class LibraryRepository(
 
     // region Enrichment
 
-    suspend fun enrichGame(game: Game): Game {
+    suspend fun enrichGame(game: Game, forceRefresh: Boolean = false): Game {
         val now = clock()
         var enriched = game
 
         val steamAppId = game.steamAppId
         if (steamAppId != null && steamAppId > 0) {
+            if (forceRefresh) {
+                synchronized(cacheLock) { protonDbNegativeCache.remove(steamAppId) }
+            }
             if (cacheGet(protonDbNegativeCache, steamAppId, now) == null) {
                 val summary = bestEffort { protonDbFetcher(steamAppId) }
                 if (summary != null) {
@@ -478,10 +493,9 @@ class LibraryRepository(
         return gameDao.getById(game.id)?.toDomain() ?: enriched
     }
 
-    suspend fun enrichSavedGame(id: String): Game? {
+    suspend fun enrichSavedGame(id: String, forceRefresh: Boolean = false): Game? {
         val existing = gameDao.getById(id)?.toDomain() ?: return null
-        enrichGame(existing)
-        return gameDao.getById(id)?.toDomain()
+        return enrichGame(existing, forceRefresh = forceRefresh)
     }
 
     // endregion

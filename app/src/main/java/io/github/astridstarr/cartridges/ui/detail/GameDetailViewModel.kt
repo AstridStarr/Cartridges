@@ -88,15 +88,24 @@ class GameDetailViewModel(
 
     private val messageIdCounter = AtomicLong(0L)
 
-    private val initialPreview: Game? = repository.getCachedGamePreview(gameId)
+    private val initialPreviewState = repository.getCachedGamePreviewState(gameId)
 
     private val _uiState = MutableStateFlow(
-        if (initialPreview != null) {
+        if (initialPreviewState != null) {
+            val initialPreview = initialPreviewState.game
+            val isSaved = initialPreviewState.isSaved
             GameDetailUiState(
                 gameId = gameId,
                 game = initialPreview,
                 isLoading = false,
-                isHydrating = initialPreview.needsDetailHydration()
+                isHydrating = initialPreview.needsDetailHydration(),
+                isSaved = isSaved,
+                notesDraft = if (isSaved) initialPreview.userNotes.orEmpty() else "",
+                completionHoursDraft = if (isSaved) {
+                    formatCompletionHours(initialPreview.userCompletionHours)
+                } else {
+                    ""
+                }
             )
         } else {
             GameDetailUiState(gameId = gameId)
@@ -297,9 +306,9 @@ class GameDetailViewModel(
                 }
                 val isCurrentlySaved = _uiState.value.isSaved
                 val enriched = if (isCurrentlySaved) {
-                    repository.enrichSavedGame(gameId)
+                    repository.enrichSavedGame(gameId, forceRefresh = true)
                 } else {
-                    detail?.game?.let { repository.enrichGame(it) }
+                    detail?.game?.let { repository.enrichGame(it, forceRefresh = true) }
                 }
                 if (enriched != null) {
                     _uiState.update { latest ->

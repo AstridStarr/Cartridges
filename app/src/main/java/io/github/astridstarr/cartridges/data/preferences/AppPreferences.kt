@@ -16,10 +16,14 @@ import io.github.astridstarr.cartridges.data.remote.TwitchTokenCache
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import java.io.IOException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 data class AppSettings(
     val providerMode: MetadataProviderMode = MetadataProviderMode.DEFAULT_PROXY,
@@ -55,7 +59,8 @@ data class AppSettings(
  */
 class AppPreferences(
     private val dataStore: DataStore<Preferences>,
-    private val secretCipher: SecretCipher = NoOpSecretCipher
+    private val secretCipher: SecretCipher = NoOpSecretCipher,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : TwitchTokenCache {
     constructor(context: Context) : this(
         dataStore = context.applicationContext.settingsDataStore,
@@ -71,6 +76,7 @@ class AppPreferences(
             }
         }
         .map(::toSettings)
+        .flowOn(ioDispatcher)
 
     val providerMode: Flow<MetadataProviderMode> =
         settings.map { it.providerMode }
@@ -140,7 +146,7 @@ class AppPreferences(
         val encryptedSecret = if (normalizedSecret.isEmpty()) {
             null
         } else {
-            secretCipher.encrypt(normalizedSecret)
+            withContext(ioDispatcher) { secretCipher.encrypt(normalizedSecret) }
         }
         dataStore.edit { prefs ->
             if (normalizedId.isEmpty()) {
@@ -178,7 +184,9 @@ class AppPreferences(
             }
             .first()
         val rawToken = prefs[KEY_TWITCH_ACCESS_TOKEN] ?: return null
-        val token = secretCipher.decrypt(rawToken)?.trim().orEmpty()
+        val token = withContext(ioDispatcher) {
+            secretCipher.decrypt(rawToken)
+        }?.trim().orEmpty()
         val expiresAt = prefs[KEY_TWITCH_TOKEN_EXPIRES_AT] ?: return null
         if (token.isEmpty()) return null
         return TwitchAccessToken(
@@ -193,7 +201,9 @@ class AppPreferences(
             clearToken()
             return
         }
-        val encryptedToken = secretCipher.encrypt(normalizedToken)
+        val encryptedToken = withContext(ioDispatcher) {
+            secretCipher.encrypt(normalizedToken)
+        }
         dataStore.edit { prefs ->
             prefs[KEY_TWITCH_ACCESS_TOKEN] = encryptedToken
             prefs[KEY_TWITCH_TOKEN_EXPIRES_AT] = token.expiresAtEpochSeconds

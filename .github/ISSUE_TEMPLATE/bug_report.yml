@@ -32,7 +32,7 @@ body:
     attributes:
       label: App version
       description: Found in Settings → About.
-      placeholder: e.g. 0.1.1 (2)
+      placeholder: e.g. 1.0 (3)
     validations:
       required: true
 
@@ -45,10 +45,11 @@ body:
   - type: dropdown
     id: metadata_provider
     attributes:
-      label: Metadata provider
+      label: Game data source
       options:
-        - Default Proxy
-        - Direct IGDB (BYOK)
+        - Default proxy
+        - Custom proxy
+        - Direct IGDB (your own keys)
         - Not sure
 
   - type: textarea

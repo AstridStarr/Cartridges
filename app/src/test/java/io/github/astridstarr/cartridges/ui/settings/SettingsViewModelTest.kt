@@ -50,9 +50,12 @@ class SettingsViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private class TestSetup {
+    private inner class TestSetup {
         val dataStore = FakePreferencesDataStore()
-        val preferences = AppPreferences(dataStore)
+        val preferences = AppPreferences(
+            dataStore = dataStore,
+            ioDispatcher = mainDispatcherRule.testDispatcher
+        )
         val dao = FakeGameDao()
         val repository = LibraryRepository(
             gameDao = dao,

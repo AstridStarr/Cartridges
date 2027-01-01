@@ -12,6 +12,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 sealed interface BackupParseResult {
     data class Success(val document: BackupDocument) : BackupParseResult
@@ -128,10 +129,11 @@ class BackupSerializer(
     private fun validateHttpsImageUrl(gameId: String, field: String, url: String?): String? {
         if (url.isNullOrBlank()) return null
         val trimmed = url.trim()
-        if (!trimmed.startsWith("https://", ignoreCase = true) ||
-            trimmed.length <= "https://".length ||
-            trimmed.any { it.isWhitespace() || it.isISOControl() }
-        ) {
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) {
+            return "Game '$gameId' has invalid $field URL (HTTPS required)"
+        }
+        val parsed = trimmed.toHttpUrlOrNull()
+        if (parsed == null || !parsed.isHttps) {
             return "Game '$gameId' has invalid $field URL (HTTPS required)"
         }
         return null
@@ -203,8 +205,9 @@ class BackupSerializer(
 
     private fun isValidCoverImageId(value: String): Boolean {
         if (value.startsWith("https://", ignoreCase = true)) {
-            return value.length > "https://".length &&
-                value.none { it.isWhitespace() || it.isISOControl() }
+            if (value.any { it.isWhitespace() || it.isISOControl() }) return false
+            val parsed = value.toHttpUrlOrNull() ?: return false
+            return parsed.isHttps
         }
         return !value.contains("..") && VALID_COVER_ID_REGEX.matches(value)
     }

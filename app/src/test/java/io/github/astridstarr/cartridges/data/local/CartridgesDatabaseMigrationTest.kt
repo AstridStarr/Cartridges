@@ -90,6 +90,31 @@ class CartridgesDatabaseMigrationTest {
     }
 
     @Test
+    fun migration3To4_addsVideosColumn() {
+        val migration = CartridgesDatabase.MIGRATION_3_4
+        assertEquals(3, migration.startVersion)
+        assertEquals(4, migration.endVersion)
+
+        val statements = mutableListOf<String>()
+        val db = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                statements += args[0] as String
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        migration.migrate(db)
+
+        assertEquals(
+            listOf("ALTER TABLE `games` ADD COLUMN `videos` TEXT NOT NULL DEFAULT '[]'"),
+            statements
+        )
+    }
+
+    @Test
     fun migration4To5_addsIgdbUrlColumn() {
         val migration = CartridgesDatabase.MIGRATION_4_5
         assertEquals(4, migration.startVersion)

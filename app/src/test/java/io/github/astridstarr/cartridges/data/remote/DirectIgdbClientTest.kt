@@ -6,6 +6,14 @@ import io.github.astridstarr.cartridges.domain.model.HomeSection
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -1066,7 +1074,7 @@ class DirectIgdbClientTest {
         assertFalse(firstBody.contains("search \""))
         assertTrue(
             firstBody.contains(
-                "where game_type = (0,8,9,10) & version_parent = null & platforms = (6) & genres = (12) & first_release_date >= 1577836800 & total_rating >= 80 & (themes = null | themes != (42));"
+                "where game_type = (0,8,9,10) & version_parent = null & cover != null & first_release_date != null & platforms = (6) & genres = (12) & first_release_date >= 1577836800 & total_rating >= 80 & (themes = null | themes != (42));"
             )
         )
         assertTrue(firstBody.contains("sort first_release_date desc;"))
@@ -1125,7 +1133,7 @@ class DirectIgdbClientTest {
         val firstBody = gameRequests[0].bodyText()
         assertTrue(
             firstBody.contains(
-                "where game_type = (0,8,9,10) & version_parent = null & (themes = null | themes != (42));"
+                "where game_type = (0,8,9,10) & version_parent = null & cover != null & total_rating != null & total_rating_count >= 100 & (themes = null | themes != (42));"
             )
         )
         assertTrue(firstBody.contains("sort total_rating desc;"))
@@ -1141,6 +1149,160 @@ class DirectIgdbClientTest {
         assertEquals(listOf(4L), second.results.map { it.id })
         assertFalse(second.hasMore)
         assertEquals(4, second.nextOffset)
+    }
+
+    @Test
+    fun browseAppliesSectionAndSortClausesAcrossAllSections() = runBlocking {
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                "/v4/games" -> 200 to "[]"
+                else -> 404 to "unexpected"
+            }
+        }
+        val client = clientWith(interceptor)
+
+        client.browse(section = HomeSection.TOP_RATED, limit = 5, offset = 0)
+        val topBody = interceptor.requests.last().bodyText()
+        assertTrue(
+            topBody.contains(
+                "where game_type = (0,8,9,10) & version_parent = null & cover != null & total_rating != null & total_rating_count >= 100 & (themes = null | themes != (42));"
+            )
+        )
+        assertTrue(topBody.contains("sort total_rating desc;"))
+
+        client.browse(section = HomeSection.MOST_ANTICIPATED, limit = 5, offset = 0)
+        val anticipatedBody = interceptor.requests.last().bodyText()
+        val nowSec = 1_000_000_000L
+        val horizon = nowSec + 730L * 86_400L
+        assertTrue(
+            anticipatedBody.contains(
+                "where game_type = (0,8,9,10) & version_parent = null & cover != null & first_release_date > $nowSec & first_release_date <= $horizon & hypes != null & (themes = null | themes != (42));"
+            )
+        )
+        assertTrue(anticipatedBody.contains("sort hypes desc;"))
+
+        client.browse(section = null, sort = BrowseSort.RATING, limit = 5, offset = 0)
+        val ratingBody = interceptor.requests.last().bodyText()
+        assertTrue(
+            ratingBody.contains(
+                "where game_type = (0,8,9,10) & version_parent = null & cover != null & total_rating != null & total_rating_count >= 10 & (themes = null | themes != (42));"
+            )
+        )
+        assertTrue(ratingBody.contains("sort total_rating desc;"))
+
+        client.browse(section = null, sort = BrowseSort.NEWEST, limit = 5, offset = 0)
+        val newestBody = interceptor.requests.last().bodyText()
+        assertTrue(
+            newestBody.contains(
+                "where game_type = (0,8,9,10) & version_parent = null & cover != null & first_release_date != null & (themes = null | themes != (42));"
+            )
+        )
+        assertTrue(newestBody.contains("sort first_release_date desc;"))
+    }
+
+    @Test
+    fun browseTrendingCachesHydratedPoolAcrossPages() = runBlocking {
+        val popularJson = """
+            [
+              {
+                "name": "popular_ids",
+                "result": [
+                  { "game_id": 2, "value": 30.0 },
+                  { "game_id": 1, "value": 20.0 },
+                  { "game_id": 3, "value": 10.0 }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val hydrateJson = """
+            [
+              { "id": 1, "name": "Game One", "game_type": 0, "cover": { "image_id": "co1" } },
+              { "id": 2, "name": "Game Two", "game_type": 0, "cover": { "image_id": "co2" } },
+              { "id": 3, "name": "Game Three", "game_type": 0, "cover": { "image_id": "co3" } }
+            ]
+        """.trimIndent()
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> 200 to loadFixture("twitch_token_response.json")
+                "/v4/multiquery" -> 200 to popularJson
+                "/v4/games" -> 200 to hydrateJson
+                else -> 404 to "unexpected"
+            }
+        }
+        val client = clientWith(interceptor)
+
+        val page1 = client.browse(
+            section = HomeSection.TRENDING,
+            limit = 2,
+            offset = 0,
+            includeNsfw = false
+        )
+        val page2 = client.browse(
+            section = HomeSection.TRENDING,
+            limit = 2,
+            offset = 2,
+            includeNsfw = false
+        )
+
+        assertEquals(listOf(2L, 1L), page1.results.map { it.id })
+        assertTrue(page1.hasMore)
+        assertEquals(2, page1.nextOffset)
+        assertEquals(3, page1.total)
+
+        assertEquals(listOf(3L), page2.results.map { it.id })
+        assertFalse(page2.hasMore)
+        assertEquals(3, page2.nextOffset)
+        assertEquals(3, page2.total)
+
+        assertEquals(
+            1,
+            interceptor.requests.count { it.url.encodedPath == "/v4/multiquery" }
+        )
+        assertEquals(
+            1,
+            interceptor.requests.count { it.url.encodedPath == "/v4/games" }
+        )
+    }
+
+    @Test
+    fun concurrentUnauthorizedResponsesDeduplicateTokenRefresh() = runBlocking {
+        val tokenCalls = AtomicInteger(0)
+        val staleRequestsArrived = CountDownLatch(2)
+        val interceptor = RecordingInterceptor { request ->
+            when (request.url.encodedPath) {
+                "/oauth2/token" -> {
+                    tokenCalls.incrementAndGet()
+                    200 to """{"access_token":"fresh-token","expires_in":3600}"""
+                }
+                "/v4/games" -> {
+                    if (request.header("Authorization") == "Bearer stale-token") {
+                        staleRequestsArrived.countDown()
+                        staleRequestsArrived.await(5, TimeUnit.SECONDS)
+                        401 to """{"message":"invalid bearer token"}"""
+                    } else {
+                        200 to loadFixture("direct_igdb_search.json")
+                    }
+                }
+                else -> 404 to "unexpected"
+            }
+        }
+        val cache = InMemoryTwitchTokenCache()
+        cache.saveToken(
+            TwitchAccessToken("stale-token", expiresAtEpochSeconds = 9_999_999_999L)
+        )
+        val client = clientWith(interceptor, tokenCache = cache)
+
+        val results = coroutineScope {
+            listOf(
+                async(Dispatchers.IO) { client.search("Elden Ring") },
+                async(Dispatchers.IO) { client.search("Elden Ring") }
+            ).awaitAll()
+        }
+
+        assertTrue(results.all { it.results.size == 2 })
+        assertEquals(1, tokenCalls.get())
+        assertEquals("fresh-token", cache.getToken()?.accessToken)
     }
 
     private fun clientWith(
@@ -1174,7 +1336,7 @@ class DirectIgdbClientTest {
     private class RecordingInterceptor(
         private val responseProvider: (Request) -> Pair<Int, String>
     ) : Interceptor {
-        val requests = mutableListOf<Request>()
+        val requests: MutableList<Request> = Collections.synchronizedList(mutableListOf())
 
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
