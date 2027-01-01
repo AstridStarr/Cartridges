@@ -1,5 +1,6 @@
 package io.github.astridstarr.cartridges.ui.home
 
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.local.GameDao
 import io.github.astridstarr.cartridges.data.local.GameEntity
 import io.github.astridstarr.cartridges.data.preferences.AppSettings
@@ -10,6 +11,7 @@ import io.github.astridstarr.cartridges.domain.model.GameVideo
 import io.github.astridstarr.cartridges.domain.model.IgdbTimeToBeat
 import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
 import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
+import io.github.astridstarr.cartridges.ui.components.UiText
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
 import io.github.astridstarr.cartridges.domain.model.HomeGameRef
 import java.io.IOException
@@ -90,7 +92,7 @@ class HomeViewModelTest {
 
         assertFalse(viewModel.uiState.value.isLoading)
         assertNull(viewModel.uiState.value.feed)
-        assertEquals("Proxy offline", viewModel.uiState.value.errorMessage)
+        assertEquals(UiText.StringResource(R.string.home_error_load), viewModel.uiState.value.errorMessage)
 
         fail = false
         viewModel.refresh()
@@ -145,7 +147,7 @@ class HomeViewModelTest {
             assertFalse(state.isRefreshing)
             assertNull(state.errorMessage)
             assertEquals("Cached Game", state.feed?.trending?.single()?.name)
-            assertEquals("Rate limited", viewModel.message.value)
+            assertEquals(UiText.StringResource(R.string.home_error_load), viewModel.message.value)
 
             viewModel.consumeMessage()
             assertNull(viewModel.message.value)

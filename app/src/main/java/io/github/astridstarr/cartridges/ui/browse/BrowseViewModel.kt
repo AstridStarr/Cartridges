@@ -7,11 +7,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.BrowseSort
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.HomeSection
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,8 +38,8 @@ data class BrowseUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val nextOffset: Int = 0,
-    val errorMessage: String? = null,
-    val loadMoreError: String? = null
+    val errorMessage: UiText? = null,
+    val loadMoreError: UiText? = null
 )
 
 /**
@@ -118,8 +121,7 @@ class BrowseViewModel(
                         isLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
-                        errorMessage = e.message?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: DEFAULT_ERROR_MESSAGE
+                        errorMessage = mapThrowableToUiText(e, R.string.browse_error_load)
                     )
                 }
             }
@@ -160,8 +162,7 @@ class BrowseViewModel(
                 _uiState.update { current ->
                     current.copy(
                         isLoadingMore = false,
-                        loadMoreError = e.message?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: DEFAULT_ERROR_MESSAGE
+                        loadMoreError = mapThrowableToUiText(e, R.string.browse_error_load_more)
                     )
                 }
             }
@@ -189,8 +190,6 @@ class BrowseViewModel(
 
     companion object {
         const val PAGE_SIZE = 24
-        private const val DEFAULT_ERROR_MESSAGE =
-            "Unable to load games. Check your connection and try again."
 
         fun factory(
             repository: LibraryRepository,

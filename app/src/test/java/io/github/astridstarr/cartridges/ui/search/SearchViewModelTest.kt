@@ -3,6 +3,7 @@ package io.github.astridstarr.cartridges.ui.search
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.local.GameDao
 import io.github.astridstarr.cartridges.data.local.GameEntity
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
@@ -16,6 +17,7 @@ import io.github.astridstarr.cartridges.domain.model.GameVideo
 import io.github.astridstarr.cartridges.domain.model.IgdbTimeToBeat
 import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
 import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
+import io.github.astridstarr.cartridges.ui.components.UiText
 import io.github.astridstarr.cartridges.domain.model.MetadataSource
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -98,7 +101,10 @@ class SearchViewModelTest {
         preferences: AppPreferences? = null
     ) = SearchViewModel(setup.repository, preferences = preferences)
 
-    private fun preferences(): AppPreferences = AppPreferences(InMemoryPreferencesDataStore())
+    private fun preferences(): AppPreferences = AppPreferences(
+        InMemoryPreferencesDataStore(),
+        ioDispatcher = mainDispatcherRule.testDispatcher
+    )
 
     private class InMemoryPreferencesDataStore : DataStore<Preferences> {
         private val state = MutableStateFlow<Preferences>(emptyPreferences())
@@ -162,7 +168,7 @@ class SearchViewModelTest {
         assertFalse(state.isSearching)
         assertEquals(listOf("Elden Ring"), state.results.map { it.title })
         assertEquals(MetadataSource.DEFAULT_PROXY, state.source)
-        assertEquals("Default Proxy", state.tierLabel)
+        assertEquals(UiText.StringResource(R.string.provider_default_proxy_title), state.tierLabel)
     }
 
     @Test
@@ -275,7 +281,7 @@ class SearchViewModelTest {
 
         val proxyState = viewModel.uiState.value
         assertEquals(MetadataSource.DEFAULT_PROXY, proxyState.source)
-        assertEquals("Default Proxy", proxyState.tierLabel)
+        assertEquals(UiText.StringResource(R.string.provider_default_proxy_title), proxyState.tierLabel)
 
         nextResult = MetadataSearchResult(
             games = listOf(game(title = "Celeste")),
@@ -286,7 +292,7 @@ class SearchViewModelTest {
 
         val byokState = viewModel.uiState.value
         assertEquals(MetadataSource.BYOK_IGDB, byokState.source)
-        assertEquals("BYOK IGDB", byokState.tierLabel)
+        assertEquals(UiText.StringResource(R.string.provider_byok_title), byokState.tierLabel)
         assertEquals(listOf("Celeste"), byokState.results.map { it.title })
     }
 
@@ -311,7 +317,7 @@ class SearchViewModelTest {
         val errorState = viewModel.uiState.value
         assertFalse(errorState.isSearching)
         assertTrue(errorState.results.isEmpty())
-        assertEquals("Network down", errorState.errorMessage)
+        assertEquals(UiText.StringResource(R.string.search_error_default), errorState.errorMessage)
         assertNull(errorState.source)
         assertFalse(errorState.showNoResults)
         assertEquals(listOf("elden"), calls)
@@ -399,8 +405,10 @@ class SearchViewModelTest {
             assertNotNull(saved)
             assertEquals(GameStatus.PLAYING, saved!!.userStatus)
             assertEquals(GameStatus.PLAYING, prefs.getSettings().defaultAddStatus)
-            assertEquals(GameStatus.PLAYING, viewModel.defaultAddStatus.value)
+            assertEquals(GameStatus.PLAYING, viewModel.defaultAddStatus.first { it != null })
             assertNull(viewModel.message.value)
+            advanceTimeBy(5_001)
+            advanceUntilIdle()
         }
 
     @Test
@@ -617,6 +625,8 @@ class SearchViewModelTest {
         }
 
         override fun finished(description: Description) {
+            // Drain any WhileSubscribed stop-timeout cleanup while Main is still set.
+            testDispatcher.scheduler.advanceUntilIdle()
             Dispatchers.resetMain()
         }
     }

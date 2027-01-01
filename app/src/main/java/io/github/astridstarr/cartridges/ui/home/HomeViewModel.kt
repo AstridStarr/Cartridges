@@ -7,7 +7,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
 import io.github.astridstarr.cartridges.domain.model.HomeDiscoveryFeed
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -29,7 +32,7 @@ import kotlinx.coroutines.launch
 data class HomeUiState(
     val feed: HomeDiscoveryFeed? = null,
     val isLoading: Boolean = true,
-    val errorMessage: String? = null,
+    val errorMessage: UiText? = null,
     val isRefreshing: Boolean = false
 )
 
@@ -45,11 +48,11 @@ class HomeViewModel(
 
     private val messageIdCounter = AtomicLong(0L)
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+    private val _message = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = _message.asStateFlow()
 
-    private val _messageEvent = MutableStateFlow<Pair<Long, String>?>(null)
-    val messageEvent: StateFlow<Pair<Long, String>?> = _messageEvent.asStateFlow()
+    private val _messageEvent = MutableStateFlow<Pair<Long, UiText>?>(null)
+    val messageEvent: StateFlow<Pair<Long, UiText>?> = _messageEvent.asStateFlow()
 
     private var loadJob: Job? = null
 
@@ -87,8 +90,7 @@ class HomeViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val err = e.message?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: DEFAULT_ERROR_MESSAGE
+                val err = mapThrowableToUiText(e, R.string.home_error_load)
                 if (hasExistingFeed) {
                     _uiState.update { state ->
                         state.copy(isLoading = false, isRefreshing = false)
@@ -122,8 +124,6 @@ class HomeViewModel(
     }
 
     companion object {
-        private const val DEFAULT_ERROR_MESSAGE = "Unable to load home discovery."
-
         fun factory(repository: LibraryRepository): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { HomeViewModel(repository) }

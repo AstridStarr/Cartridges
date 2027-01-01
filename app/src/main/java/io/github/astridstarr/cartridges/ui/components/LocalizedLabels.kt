@@ -11,6 +11,7 @@ import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.HomeSection
 import io.github.astridstarr.cartridges.domain.model.LibrarySort
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.MetadataSource
 import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import java.util.Locale
@@ -88,6 +89,16 @@ fun MetadataProviderMode.localizedLabel(): String = stringResource(labelRes())
 
 @Composable
 fun MetadataProviderMode.localizedDescription(): String = stringResource(descriptionRes())
+
+@StringRes
+fun MetadataSource.labelRes(): Int = when (this) {
+    MetadataSource.DEFAULT_PROXY -> R.string.provider_default_proxy_title
+    MetadataSource.CUSTOM_PROXY -> R.string.provider_custom_proxy_title
+    MetadataSource.BYOK_IGDB -> R.string.provider_byok_title
+}
+
+@Composable
+fun MetadataSource.localizedLabel(): String = stringResource(labelRes())
 
 @StringRes
 fun ProtonDbTier.labelRes(): Int = when (this) {

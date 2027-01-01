@@ -17,8 +17,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -75,7 +78,13 @@ class LibraryViewModelTest {
         updatedAt = updatedAt
     )
 
-    private fun viewModel(setup: TestSetup) = LibraryViewModel(setup.repository, mainDispatcherRule.testDispatcher)
+    private fun TestScope.viewModel(setup: TestSetup): LibraryViewModel {
+        val viewModel = LibraryViewModel(setup.repository, mainDispatcherRule.testDispatcher)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        return viewModel
+    }
 
     @Test
     fun initialStateReportsEmptyLibraryAfterLoading() = runTest(mainDispatcherRule.testDispatcher) {
@@ -265,6 +274,8 @@ class LibraryViewModelTest {
         }
 
         override fun finished(description: Description) {
+            // Drain any WhileSubscribed stop-timeout cleanup while Main is still set.
+            testDispatcher.scheduler.advanceUntilIdle()
             Dispatchers.resetMain()
         }
     }

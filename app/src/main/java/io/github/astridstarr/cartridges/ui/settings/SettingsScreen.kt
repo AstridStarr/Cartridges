@@ -64,7 +64,6 @@ import io.github.astridstarr.cartridges.ui.theme.EmphasizedAccelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +78,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.BuildConfig
 import io.github.astridstarr.cartridges.R
@@ -88,6 +88,8 @@ import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.components.localizedDescription
 import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
@@ -113,8 +115,8 @@ fun SettingsRoute(
             onSettingsSaved = onSettingsSaved
         )
     )
-    val state by viewModel.uiState.collectAsState()
-    val messageEvent by viewModel.messageEvent.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val messageEvent by viewModel.messageEvent.collectAsStateWithLifecycle()
 
     var pendingImportUri by rememberSaveable { mutableStateOf<String?>(null) }
     var importModeName by rememberSaveable { mutableStateOf(BackupImportMode.MERGE.name) }
@@ -169,7 +171,7 @@ fun SettingsRoute(
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
-    messageEvent: Pair<Long, String>?,
+    messageEvent: Pair<Long, UiText>?,
     onMessageShown: () -> Unit,
     onBack: () -> Unit,
     onProviderModeChange: (MetadataProviderMode) -> Unit,
@@ -197,11 +199,12 @@ fun SettingsScreen(
     val haptics = LocalAppHaptics.current
     var showClientSecret by rememberSaveable { mutableStateOf(false) }
     var showDefaultAddDialog by rememberSaveable { mutableStateOf(false) }
+    val messageText = messageEvent?.second?.asString()
 
     LaunchedEffect(messageEvent?.first) {
-        if (messageEvent != null) {
+        if (messageText != null) {
             try {
-                snackbarHostState.showSnackbar(messageEvent.second)
+                snackbarHostState.showSnackbar(messageText)
             } finally {
                 onMessageShown()
             }
@@ -344,6 +347,7 @@ private fun MetadataProviderCard(
     onSaveSettings: () -> Unit,
     onClearByokCredentials: () -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp)
@@ -375,7 +379,10 @@ private fun MetadataProviderCard(
                     mode = mode,
                     selected = state.providerMode == mode,
                     enabled = state.canEdit,
-                    onSelect = { onProviderModeChange(mode) }
+                    onSelect = {
+                        haptics.click()
+                        onProviderModeChange(mode)
+                    }
                 )
             }
 
@@ -412,7 +419,7 @@ private fun MetadataProviderCard(
                         },
                         supportingText = {
                             Text(
-                                text = state.customProxyUrlError
+                                text = state.customProxyUrlError?.asString()
                                     ?: stringResource(R.string.settings_custom_proxy_helper)
                             )
                         }
@@ -482,7 +489,7 @@ private fun MetadataProviderCard(
                         },
                         supportingText = {
                             Text(
-                                text = state.byokCredentialsError
+                                text = state.byokCredentialsError?.asString()
                                     ?: stringResource(R.string.settings_byok_helper)
                             )
                         }
@@ -491,7 +498,10 @@ private fun MetadataProviderCard(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Button(
-                onClick = onSaveSettings,
+                onClick = {
+                    haptics.confirm()
+                    onSaveSettings()
+                },
                 enabled = state.canEdit,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -575,6 +585,7 @@ private fun ContentPreferencesCard(
     enabled: Boolean,
     onShowNsfwChange: (Boolean) -> Unit
 ) {
+    val haptics = LocalAppHaptics.current
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp)
@@ -597,7 +608,10 @@ private fun ContentPreferencesCard(
                         value = showNsfw,
                         enabled = enabled,
                         role = Role.Switch,
-                        onValueChange = onShowNsfwChange
+                        onValueChange = { enabledValue ->
+                            haptics.toggle(enabledValue)
+                            onShowNsfwChange(enabledValue)
+                        }
                     )
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically

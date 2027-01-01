@@ -7,12 +7,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.LibrarySort
 import io.github.astridstarr.cartridges.domain.rules.filterByStatus
 import io.github.astridstarr.cartridges.domain.rules.sortedForLibrary
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -70,8 +73,8 @@ class LibraryViewModel(
 
     private val filterState = MutableStateFlow(FilterState())
 
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+    private val _errorMessage = MutableStateFlow<UiText?>(null)
+    val errorMessage: StateFlow<UiText?> = _errorMessage.asStateFlow()
 
     val uiState: StateFlow<LibraryUiState> = combine(
         repository.observeLibrary(),
@@ -80,7 +83,7 @@ class LibraryViewModel(
         buildUiState(allGames, filters.query, filters.status, filters.sort)
     }.flowOn(computeDispatcher).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = LibraryUiState()
     )
 
@@ -107,8 +110,7 @@ class LibraryViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _errorMessage.value = e.message?.takeIf { it.isNotBlank() }
-                    ?: DEFAULT_ACTION_ERROR
+                _errorMessage.value = mapThrowableToUiText(e, R.string.library_error_action)
             }
         }
     }
@@ -118,8 +120,6 @@ class LibraryViewModel(
     }
 
     companion object {
-        private const val DEFAULT_ACTION_ERROR = "Unable to update your library. Try again."
-
         fun factory(repository: LibraryRepository): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { LibraryViewModel(repository) }

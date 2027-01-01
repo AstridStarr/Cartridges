@@ -1,7 +1,9 @@
 package io.github.astridstarr.cartridges.ui.detail
 
+import io.github.astridstarr.cartridges.ui.components.UiText
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import io.github.astridstarr.cartridges.R
 import androidx.datastore.preferences.core.emptyPreferences
 import io.github.astridstarr.cartridges.data.local.GameDao
 import io.github.astridstarr.cartridges.data.local.GameEntity
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -114,7 +117,10 @@ class GameDetailViewModelTest {
         preferences: AppPreferences? = null
     ) = GameDetailViewModel(setup.repository, gameId, preferences)
 
-    private fun preferences(): AppPreferences = AppPreferences(InMemoryPreferencesDataStore())
+    private fun preferences(): AppPreferences = AppPreferences(
+        InMemoryPreferencesDataStore(),
+        ioDispatcher = mainDispatcherRule.testDispatcher
+    )
 
     private class InMemoryPreferencesDataStore : DataStore<Preferences> {
         private val state = MutableStateFlow<Preferences>(emptyPreferences())
@@ -271,8 +277,10 @@ class GameDetailViewModelTest {
             assertNotNull(persisted)
             assertEquals(GameStatus.PLAYING, persisted!!.userStatus)
             assertEquals(GameStatus.PLAYING, prefs.getSettings().defaultAddStatus)
-            assertEquals(GameStatus.PLAYING, viewModel.defaultAddStatus.value)
+            assertEquals(GameStatus.PLAYING, viewModel.defaultAddStatus.first { it != null })
             assertNull(viewModel.message.value)
+            advanceTimeBy(5_001)
+            advanceUntilIdle()
         }
 
     @Test
@@ -428,7 +436,7 @@ class GameDetailViewModelTest {
         val refreshed = setup.repository.getGame("igdb:1")
         assertEquals("Fresh summary", refreshed?.summary)
         assertEquals(listOf("https://images.example/new.jpg"), refreshed?.screenshotUrls)
-        assertEquals("Game details refreshed", viewModel.message.value)
+        assertEquals(UiText.StringResource(R.string.detail_refresh_success), viewModel.message.value)
         assertFalse(viewModel.uiState.value.isRefreshing)
     }
 
@@ -511,7 +519,7 @@ class GameDetailViewModelTest {
 
             assertFalse(viewModel.uiState.value.isRefreshing)
             assertNotNull(viewModel.uiState.value.game)
-            assertTrue(viewModel.message.value.orEmpty().contains("legacy"))
+            assertEquals(UiText.StringResource(R.string.detail_refresh_legacy), viewModel.message.value)
         }
 
     @Test
@@ -542,7 +550,13 @@ class GameDetailViewModelTest {
             assertNull(state.game?.userNotes)
             assertFalse(state.game!!.isPinned)
             assertEquals("", state.notesDraft)
-            assertNull(viewModel.message.value)
+            val expectedRemoval = UiText.StringResource(
+                R.string.detail_removed_from_library,
+                listOf("Elden Ring")
+            )
+            assertEquals(expectedRemoval, viewModel.feedback.value?.message)
+            assertTrue(viewModel.feedback.value?.canUndoRemoval == true)
+            assertEquals(expectedRemoval, viewModel.message.value)
         }
 
     @Test
@@ -601,8 +615,11 @@ class GameDetailViewModelTest {
             viewModel.removeFromLibrary()
             advanceUntilIdle()
             assertNull(setup.repository.getGame("igdb:1"))
-            assertNull(viewModel.feedback.value)
-            assertNull(viewModel.message.value)
+            assertEquals(
+                UiText.StringResource(R.string.detail_removed_from_library, listOf("Elden Ring")),
+                viewModel.feedback.value?.message
+            )
+            assertTrue(viewModel.feedback.value?.canUndoRemoval == true)
 
             viewModel.undoRemoveFromLibrary()
             advanceUntilIdle()
@@ -662,6 +679,8 @@ class GameDetailViewModelTest {
         }
 
         override fun finished(description: Description) {
+            // Drain any WhileSubscribed stop-timeout cleanup while Main is still set.
+            testDispatcher.scheduler.advanceUntilIdle()
             Dispatchers.resetMain()
         }
     }

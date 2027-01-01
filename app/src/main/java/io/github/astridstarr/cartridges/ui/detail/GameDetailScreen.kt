@@ -2,6 +2,7 @@
 
 package io.github.astridstarr.cartridges.ui.detail
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.automirrored.filled.StarHalf
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Leaderboard
@@ -94,7 +96,6 @@ import io.github.astridstarr.cartridges.ui.theme.MotionDuration
 import io.github.astridstarr.cartridges.ui.theme.StandardEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -120,6 +121,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import io.github.astridstarr.cartridges.R
@@ -131,10 +133,11 @@ import io.github.astridstarr.cartridges.ui.components.DetailSectionSkeleton
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.GameDetailFullSkeleton
 import io.github.astridstarr.cartridges.ui.components.ScreenshotViewerDialog
+import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
 import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.components.localizedRelationBadge
-import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.components.rememberSkeletonShimmer
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.remote.IgdbImageUrls
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
@@ -150,6 +153,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 @Composable
 fun GameDetailRoute(
@@ -161,15 +167,16 @@ fun GameDetailRoute(
     preferences: AppPreferences? = null,
     onOpenGenre: (String) -> Unit = {},
     onOpenPlatform: (String) -> Unit = {},
-    onOpenCompany: (String) -> Unit = {}
+    onOpenCompany: (String) -> Unit = {},
+    applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
     val viewModel: GameDetailViewModel = viewModel(
         key = "game_detail_$gameId",
-        factory = GameDetailViewModel.factory(repository, gameId, preferences)
+        factory = GameDetailViewModel.factory(repository, gameId, preferences, applicationScope)
     )
-    val state by viewModel.uiState.collectAsState()
-    val feedback by viewModel.feedback.collectAsState()
-    val defaultAddStatus by viewModel.defaultAddStatus.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val feedback by viewModel.feedback.collectAsStateWithLifecycle()
+    val defaultAddStatus by viewModel.defaultAddStatus.collectAsStateWithLifecycle()
 
     GameDetailScreen(
         state = state,
@@ -189,7 +196,6 @@ fun GameDetailRoute(
         onRatingChange = viewModel::updateRating,
         onTogglePin = viewModel::togglePinned,
         onNotesChange = viewModel::onNotesChange,
-        onSaveNotes = viewModel::saveNotes,
         onCompletionHoursChange = viewModel::onCompletionHoursChange,
         onSaveCompletionHours = viewModel::saveCompletionHours,
         onOpenGenre = onOpenGenre,
@@ -217,7 +223,6 @@ fun GameDetailScreen(
     onRatingChange: (Float?) -> Unit,
     onTogglePin: () -> Unit,
     onNotesChange: (String) -> Unit,
-    onSaveNotes: () -> Unit,
     onCompletionHoursChange: (String) -> Unit,
     onSaveCompletionHours: () -> Unit,
     onOpenGenre: (String) -> Unit = {},
@@ -296,12 +301,13 @@ fun GameDetailScreen(
     var showRemoveConfirm by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var activeScreenshotIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    val feedbackText = feedback?.message?.asString()
 
     LaunchedEffect(feedback?.id) {
-        if (feedback != null) {
+        if (feedback != null && feedbackText != null) {
             try {
                 val result = snackbarHostState.showSnackbar(
-                    message = feedback.message,
+                    message = feedbackText,
                     actionLabel = if (feedback.canUndoRemoval) undoLabel else null,
                     duration = if (feedback.canUndoRemoval) {
                         SnackbarDuration.Long
@@ -328,7 +334,7 @@ fun GameDetailScreen(
         }
         runCatching {
             val chooser = Intent.createChooser(sendIntent, shareChooserTitle).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
         }
@@ -481,7 +487,7 @@ fun GameDetailScreen(
                 when (currentPhase) {
                     0 -> DetailLoadingState()
                     1 -> DetailErrorState(
-                        message = state.errorMessage
+                        message = state.errorMessage?.asString()
                             ?: stringResource(R.string.detail_error_body),
                         onRetry = onRetry
                     )
@@ -542,7 +548,6 @@ fun GameDetailScreen(
                                     onRatingChange(rating)
                                 },
                                 onNotesChange = onNotesChange,
-                                onSaveNotes = onSaveNotes,
                                 onCompletionHoursChange = onCompletionHoursChange,
                                 onSaveCompletionHours = {
                                     haptics.confirm()
@@ -575,11 +580,10 @@ private fun DetailContent(
     onStatusChange: (GameStatus) -> Unit,
     onRatingChange: (Float?) -> Unit,
     onNotesChange: (String) -> Unit,
-    onSaveNotes: () -> Unit,
     onCompletionHoursChange: (String) -> Unit,
     onSaveCompletionHours: () -> Unit
 ) {
-    val skeletonBrush = rememberSkeletonBrush()
+    val skeletonShimmer = if (state.isHydrating) rememberSkeletonShimmer() else null
     val dlcGames = remember(game.relatedGames) {
         game.relatedGames.filter {
             it.relation.equals("dlc", ignoreCase = true) ||
@@ -617,13 +621,13 @@ private fun DetailContent(
             }
         } else if (state.isHydrating) {
             item(key = "media_skeleton") {
-                DetailMediaSkeleton(brush = skeletonBrush)
+                DetailMediaSkeleton(shimmer = requireNotNull(skeletonShimmer))
             }
         }
 
         if (state.isHydrating && game.summary.isNullOrBlank()) {
             item(key = "description_skeleton") {
-                DetailSectionSkeleton(lines = 4, brush = skeletonBrush)
+                DetailSectionSkeleton(lines = 4, shimmer = requireNotNull(skeletonShimmer))
             }
         } else if (!state.isHydrating || !game.summary.isNullOrBlank()) {
             item(key = "description") {
@@ -663,13 +667,16 @@ private fun DetailContent(
             }
         }
 
-        if (!state.isHydrating || game.protonDbTier != null) {
-            item(key = "protondb") {
-                ProtonDbSection(game = game)
-            }
-        } else {
-            item(key = "protondb_skeleton") {
-                DetailSectionSkeleton(lines = 2, brush = skeletonBrush)
+        val showProtonDb = game.protonDbTier != null || (game.steamAppId != null && game.steamAppId > 0)
+        if (showProtonDb) {
+            if (!state.isHydrating || game.protonDbTier != null) {
+                item(key = "protondb") {
+                    ProtonDbSection(game = game)
+                }
+            } else {
+                item(key = "protondb_skeleton") {
+                    DetailSectionSkeleton(lines = 2, shimmer = requireNotNull(skeletonShimmer))
+                }
             }
         }
 
@@ -682,7 +689,6 @@ private fun DetailContent(
                     onStatusChange = onStatusChange,
                     onRatingChange = onRatingChange,
                     onNotesChange = onNotesChange,
-                    onSaveNotes = onSaveNotes,
                     onCompletionHoursChange = onCompletionHoursChange,
                     onSaveCompletionHours = onSaveCompletionHours
                 )
@@ -740,7 +746,7 @@ private fun DetailHeader(
         modifier = Modifier
             .fillMaxWidth()
             .onGloballyPositioned(onHeaderTopPositioned),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
             GameCoverImage(
@@ -751,8 +757,8 @@ private fun DetailHeader(
                 ),
                 placeholderIconSize = 40.dp,
                 modifier = Modifier
-                    .width(116.dp)
-                    .height(164.dp)
+                    .width(108.dp)
+                    .height(150.dp)
                     .clip(RoundedCornerShape(16.dp))
             )
             Spacer(modifier = Modifier.width(16.dp))
@@ -784,13 +790,20 @@ private fun DetailHeader(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 }
+            }
+        }
+        if (game.genres.isNotEmpty() || game.platforms.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 if (game.genres.isNotEmpty()) {
                     TagWrap(values = game.genres, onTagClick = onOpenGenre)
                 }
+                if (game.platforms.isNotEmpty()) {
+                    TagWrap(values = game.platforms, onTagClick = onOpenPlatform)
+                }
             }
-        }
-        if (game.platforms.isNotEmpty()) {
-            TagWrap(values = game.platforms, onTagClick = onOpenPlatform)
         }
         if (!isSaved) {
             Button(
@@ -818,8 +831,8 @@ private fun TagWrap(
 ) {
     val haptics = LocalAppHaptics.current
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         values.forEach { value ->
             Surface(
@@ -876,7 +889,9 @@ private fun MediaSection(
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
                                 "https://www.youtube.com/watch?v=${video.videoId}".toUri()
-                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            ).apply {
+                                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
                             runCatching { context.startActivity(intent) }
                         }
                     }
@@ -1082,7 +1097,15 @@ private fun TimeToBeatSection(timeToBeat: IgdbTimeToBeat) {
 
 @Composable
 private fun ProtonDbSection(game: Game) {
-    SectionCard(title = stringResource(R.string.detail_protondb)) {
+    SectionCard(
+        title = stringResource(R.string.detail_protondb),
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Computer,
+                contentDescription = null
+            )
+        }
+    ) {
         val tier = game.protonDbTier
         when {
             tier != null -> {
@@ -1160,11 +1183,18 @@ private fun LibrarySection(
     onStatusChange: (GameStatus) -> Unit,
     onRatingChange: (Float?) -> Unit,
     onNotesChange: (String) -> Unit,
-    onSaveNotes: () -> Unit,
     onCompletionHoursChange: (String) -> Unit,
     onSaveCompletionHours: () -> Unit
 ) {
-    SectionCard(title = stringResource(R.string.detail_library)) {
+    SectionCard(
+        title = stringResource(R.string.detail_library),
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.VideogameAsset,
+                contentDescription = null
+            )
+        }
+    ) {
         Text(
             text = stringResource(R.string.detail_status),
             style = MaterialTheme.typography.labelLarge,
@@ -1246,12 +1276,6 @@ private fun LibrarySection(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.detail_notes),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(
             value = state.notesDraft,
             onValueChange = onNotesChange,
@@ -1262,26 +1286,20 @@ private fun LibrarySection(
             shape = RoundedCornerShape(16.dp)
         )
         Spacer(modifier = Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (state.notesDirty) {
-                    stringResource(R.string.detail_notes_unsaved)
-                } else {
-                    if (state.isSavingNotes) stringResource(R.string.detail_notes_saving) else stringResource(R.string.detail_notes_saved)
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state.notesDirty) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.weight(1f)
-            )
-            
-        }
+        Text(
+            text = when {
+                state.isSavingNotes -> stringResource(R.string.detail_notes_saving)
+                state.notesDirty -> stringResource(R.string.detail_notes_unsaved)
+                else -> stringResource(R.string.detail_notes_saved)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (state.notesDirty) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
         OutlinedButton(
@@ -1350,10 +1368,10 @@ private fun CompletionTimeEditor(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (isDirty) {
-                    stringResource(R.string.detail_notes_unsaved)
-                } else {
-                    if (isSaving) stringResource(R.string.detail_notes_saving) else stringResource(R.string.detail_notes_saved)
+                text = when {
+                    isSaving -> stringResource(R.string.detail_notes_saving)
+                    isDirty -> stringResource(R.string.detail_notes_unsaved)
+                    else -> stringResource(R.string.detail_notes_saved)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isDirty) {
@@ -1570,28 +1588,7 @@ private fun SectionCard(
         shape = RoundedCornerShape(20.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp).animateContentSize(tween(240, easing = EmphasizedDecelerateEasing))) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            icon()
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            SectionTitle(title = title, icon = icon)
             Spacer(modifier = Modifier.height(12.dp))
             content()
         }

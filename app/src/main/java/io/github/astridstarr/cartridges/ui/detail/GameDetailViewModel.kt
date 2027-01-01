@@ -7,14 +7,21 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
+import io.github.astridstarr.cartridges.ui.components.uiText
 import java.math.BigDecimal
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +37,7 @@ import kotlinx.coroutines.launch
  */
 data class DetailFeedback(
     val id: Long,
-    val message: String,
+    val message: UiText,
     val canUndoRemoval: Boolean = false
 )
 
@@ -56,7 +63,7 @@ data class GameDetailUiState(
     val completionHoursDraft: String = "",
     val completionHoursDirty: Boolean = false,
     val completionHoursError: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: UiText? = null
 ) {
     val hasScreenshots: Boolean
         get() = game?.screenshotUrls?.isNotEmpty() == true
@@ -81,7 +88,8 @@ data class GameDetailUiState(
 class GameDetailViewModel(
     private val repository: LibraryRepository,
     private val gameId: String,
-    private val preferences: AppPreferences? = null
+    private val preferences: AppPreferences? = null,
+    private val applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : ViewModel() {
 
     private data class ParsedHours(val value: Double?, val isValid: Boolean)
@@ -116,18 +124,19 @@ class GameDetailViewModel(
     private val _feedback = MutableStateFlow<DetailFeedback?>(null)
     val feedback: StateFlow<DetailFeedback?> = _feedback.asStateFlow()
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+    private val _message = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = _message.asStateFlow()
 
     val defaultAddStatus: StateFlow<GameStatus?> =
         preferences?.defaultAddStatus?.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = null
         ) ?: MutableStateFlow<GameStatus?>(null).asStateFlow()
 
     private var hydrationJob: Job? = null
     private var notesSaveJob: Job? = null
+    private var backfillJob: Job? = null
     private var lastRemovedSnapshot: Game? = null
 
     init {
@@ -177,6 +186,7 @@ class GameDetailViewModel(
 
     private fun loadInitial() {
         hydrationJob?.cancel()
+        backfillJob?.cancel()
         hydrationJob = viewModelScope.launch {
             try {
                 val saved = repository.getGame(gameId)
@@ -198,7 +208,8 @@ class GameDetailViewModel(
                         )
                     }
                     if (!needsHydration && saved.hasIgdbIdentifier() && saved.igdbUrl.isNullOrBlank()) {
-                        viewModelScope.launch {
+                        backfillJob?.cancel()
+                        backfillJob = viewModelScope.launch {
                             val backfilled = runCatching {
                                 repository.fetchGameDetails(saved, forceRefresh = false)
                             }.getOrNull()?.game?.igdbUrl?.takeIf { it.isNotBlank() } ?: return@launch
@@ -234,7 +245,7 @@ class GameDetailViewModel(
                             state.copy(
                                 isLoading = false,
                                 isHydrating = false,
-                                errorMessage = DEFAULT_NOT_FOUND
+                                errorMessage = uiText(R.string.detail_error_not_found)
                             )
                         }
                     }
@@ -262,7 +273,7 @@ class GameDetailViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val msg = e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_LOAD_ERROR
+                val msg = mapThrowableToUiText(e, R.string.detail_error_load)
                 var emittedFallbackToast = false
                 _uiState.update { state ->
                     if (state.isSaved) return@update state.copy(isLoading = false, isHydrating = false)
@@ -323,17 +334,17 @@ class GameDetailViewModel(
                     }
                 }
                 when {
-                    !hasIgdbId -> emitMessage(DEFAULT_LEGACY_REFRESH_MESSAGE)
+                    !hasIgdbId -> emitMessage(uiText(R.string.detail_refresh_legacy))
                     detail == null && enriched == null ->
-                        _uiState.update { it.copy(errorMessage = DEFAULT_NOT_FOUND) }
-                    else -> emitMessage(DEFAULT_REFRESH_SUCCESS)
+                        _uiState.update {
+                            it.copy(errorMessage = uiText(R.string.detail_error_not_found))
+                        }
+                    else -> emitMessage(uiText(R.string.detail_refresh_success))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_REFRESH_ERROR
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.detail_error_refresh))
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
             }
@@ -377,7 +388,7 @@ class GameDetailViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isUpdatingLibrary = false) }
-                emitMessage(e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_ADD_ERROR)
+                emitMessage(mapThrowableToUiText(e, R.string.detail_error_add))
             }
         }
     }
@@ -395,6 +406,7 @@ class GameDetailViewModel(
         val game = state.game ?: return
         if (!state.isSaved || state.isUpdatingLibrary) return
         hydrationJob?.cancel()
+        backfillJob?.cancel()
         _uiState.update { it.copy(isUpdatingLibrary = true) }
         viewModelScope.launch {
             try {
@@ -415,15 +427,19 @@ class GameDetailViewModel(
                             completionHoursError = false
                         )
                     }
+                    emitMessage(
+                        uiText(R.string.detail_removed_from_library, snapshot.title),
+                        canUndoRemoval = true
+                    )
                 } else {
                     _uiState.update { it.copy(isUpdatingLibrary = false) }
-                    emitMessage(DEFAULT_NOT_FOUND)
+                    emitMessage(uiText(R.string.detail_error_not_found))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isUpdatingLibrary = false) }
-                emitMessage(e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_REMOVE_ERROR)
+                emitMessage(mapThrowableToUiText(e, R.string.detail_error_remove))
             }
         }
     }
@@ -455,7 +471,7 @@ class GameDetailViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isUpdatingLibrary = false) }
-                emitMessage(e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_ADD_ERROR)
+                emitMessage(mapThrowableToUiText(e, R.string.detail_error_add))
             }
         }
     }
@@ -470,7 +486,7 @@ class GameDetailViewModel(
     /** Toggles whether the saved game is pinned atomically. */
     fun togglePinned() {
         if (!_uiState.value.isSaved) {
-            emitMessage(DEFAULT_NOT_SAVED)
+            emitMessage(uiText(R.string.detail_not_in_library))
             return
         }
         requireSaved {
@@ -501,7 +517,7 @@ class GameDetailViewModel(
         notesSaveJob?.cancel()
         val state = _uiState.value
         if (!state.isSaved) {
-            emitMessage(DEFAULT_NOT_SAVED)
+            emitMessage(uiText(R.string.detail_not_in_library))
             return
         }
         if (!state.notesDirty || state.isSavingNotes) return
@@ -516,7 +532,7 @@ class GameDetailViewModel(
         val state = _uiState.value
         if (!state.isSaved || !state.notesDirty) return
         val draft = state.notesDraft
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        applicationScope.launch {
             runCatching { repository.updateNotes(gameId, draft) }
         }
     }
@@ -548,21 +564,22 @@ class GameDetailViewModel(
                         )
                     }
                 }
-                if (emitFeedback) emitMessage(DEFAULT_NOTES_SAVED)
+                if (emitFeedback) emitMessage(uiText(R.string.detail_notes_saved_message))
             } else {
                 _uiState.update { it.copy(isSavingNotes = false) }
-                if (emitFeedback) emitMessage(DEFAULT_NOT_FOUND)
+                if (emitFeedback) emitMessage(uiText(R.string.detail_error_not_found))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             _uiState.update { it.copy(isSavingNotes = false) }
-            emitMessage(e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_SAVE_ERROR)
+            emitMessage(mapThrowableToUiText(e, R.string.detail_error_save))
         }
     }
 
     override fun onCleared() {
         flushNotesOnExit()
+        backfillJob?.cancel()
     }
 
     /**
@@ -585,7 +602,7 @@ class GameDetailViewModel(
     fun saveCompletionHours() {
         val state = _uiState.value
         if (!state.isSaved) {
-            emitMessage(DEFAULT_NOT_SAVED)
+            emitMessage(uiText(R.string.detail_not_in_library))
             return
         }
         if (state.isSavingCompletionHours) return
@@ -593,7 +610,7 @@ class GameDetailViewModel(
         val parsed = parseCompletionHours(draft)
         if (!parsed.isValid) {
             _uiState.update { it.copy(completionHoursError = true) }
-            emitMessage(DEFAULT_COMPLETION_INVALID)
+            emitMessage(uiText(R.string.detail_completion_invalid))
             return
         }
         val hours = parsed.value
@@ -622,16 +639,16 @@ class GameDetailViewModel(
                             )
                         }
                     }
-                    emitMessage(DEFAULT_COMPLETION_SAVED)
+                    emitMessage(uiText(R.string.detail_completion_saved))
                 } else {
                     _uiState.update { it.copy(isSavingCompletionHours = false) }
-                    emitMessage(DEFAULT_NOT_FOUND)
+                    emitMessage(uiText(R.string.detail_error_not_found))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSavingCompletionHours = false) }
-                emitMessage(e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_SAVE_ERROR)
+                emitMessage(mapThrowableToUiText(e, R.string.detail_error_save))
             }
         }
     }
@@ -642,7 +659,7 @@ class GameDetailViewModel(
         _message.value = null
     }
 
-    private fun emitMessage(text: String, canUndoRemoval: Boolean = false) {
+    private fun emitMessage(text: UiText, canUndoRemoval: Boolean = false) {
         _feedback.value = DetailFeedback(
             id = messageIdCounter.incrementAndGet(),
             message = text,
@@ -653,7 +670,7 @@ class GameDetailViewModel(
 
     private fun requireSaved(action: suspend () -> Game?) {
         if (!_uiState.value.isSaved) {
-            emitMessage(DEFAULT_NOT_SAVED)
+            emitMessage(uiText(R.string.detail_not_in_library))
             return
         }
         viewModelScope.launch {
@@ -664,12 +681,12 @@ class GameDetailViewModel(
                         if (!state.isSaved) state else state.copy(game = updated)
                     }
                 } else {
-                    emitMessage(DEFAULT_NOT_FOUND)
+                    emitMessage(uiText(R.string.detail_error_not_found))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(e.message?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_SAVE_ERROR)
+                emitMessage(mapThrowableToUiText(e, R.string.detail_error_save))
             }
         }
     }
@@ -735,32 +752,18 @@ class GameDetailViewModel(
         }
 
     companion object {
-        private const val DEFAULT_NOT_FOUND =
-            "This game could not be found. Try refreshing or search again."
-        private const val DEFAULT_LOAD_ERROR =
-            "Unable to load game details. Check your connection and try again."
-        private const val DEFAULT_REFRESH_ERROR =
-            "Unable to refresh game details."
-        private const val DEFAULT_REFRESH_SUCCESS = "Game details refreshed"
-        private const val DEFAULT_LEGACY_REFRESH_MESSAGE =
-            "Remote IGDB refresh is unavailable for legacy non-IGDB entries."
-        private const val DEFAULT_ADD_ERROR = "Unable to add this game to your library."
-        private const val DEFAULT_REMOVE_ERROR = "Unable to remove this game from your library."
-        private const val DEFAULT_SAVE_ERROR = "Unable to save your changes. Try again."
-        private const val DEFAULT_NOTES_SAVED = "Notes saved"
-        private const val DEFAULT_NOT_SAVED = "Add this game to your library first."
-        private const val DEFAULT_COMPLETION_SAVED = "Completion time saved"
         private const val NOTES_AUTOSAVE_DEBOUNCE_MS = 600L
-        private const val DEFAULT_COMPLETION_INVALID =
-            "Enter a positive number of hours."
 
         fun factory(
             repository: LibraryRepository,
             gameId: String,
-            preferences: AppPreferences? = null
+            preferences: AppPreferences? = null,
+            applicationScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { GameDetailViewModel(repository, gameId, preferences) }
+                initializer {
+                    GameDetailViewModel(repository, gameId, preferences, applicationScope)
+                }
             }
     }
 }

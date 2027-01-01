@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.backup.BackupFileStore
 import io.github.astridstarr.cartridges.data.backup.BackupImportMode
 import io.github.astridstarr.cartridges.data.backup.BackupImportResult
@@ -16,6 +17,9 @@ import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.remote.ProxyIgdbClient
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
+import io.github.astridstarr.cartridges.ui.components.uiText
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,10 +43,10 @@ data class SettingsUiState(
     val isLoading: Boolean = true,
     val providerMode: MetadataProviderMode = MetadataProviderMode.DEFAULT_PROXY,
     val customProxyUrl: String = "",
-    val customProxyUrlError: String? = null,
+    val customProxyUrlError: UiText? = null,
     val byokClientId: String = "",
     val byokClientSecret: String = "",
-    val byokCredentialsError: String? = null,
+    val byokCredentialsError: UiText? = null,
     val showNsfw: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val defaultAddStatus: GameStatus? = null,
@@ -85,13 +89,13 @@ class SettingsViewModel(
 
     private val messageIdCounter = AtomicLong(0L)
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+    private val _message = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = _message.asStateFlow()
 
-    private val _messageEvent = MutableStateFlow<Pair<Long, String>?>(null)
-    val messageEvent: StateFlow<Pair<Long, String>?> = _messageEvent.asStateFlow()
+    private val _messageEvent = MutableStateFlow<Pair<Long, UiText>?>(null)
+    val messageEvent: StateFlow<Pair<Long, UiText>?> = _messageEvent.asStateFlow()
 
-    private fun emitMessage(text: String) {
+    private fun emitMessage(text: UiText) {
         _messageEvent.value = messageIdCounter.incrementAndGet() to text
         _message.value = text
     }
@@ -120,11 +124,7 @@ class SettingsViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false) }
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to load settings: $it" }
-                        ?: LOAD_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_load))
             }
         }
     }
@@ -170,11 +170,7 @@ class SettingsViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(showNsfw = !enabled) }
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to save settings: $it" }
-                        ?: SAVE_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
             }
         }
     }
@@ -191,11 +187,7 @@ class SettingsViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(hapticsEnabled = !enabled) }
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to save settings: $it" }
-                        ?: SAVE_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
             }
         }
     }
@@ -213,11 +205,7 @@ class SettingsViewModel(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(defaultAddStatus = previous) }
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to save settings: $it" }
-                        ?: SAVE_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
             }
         }
     }
@@ -317,11 +305,7 @@ class SettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to save settings: $it" }
-                        ?: SAVE_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
             } finally {
                 _uiState.update { it.copy(isSavingSettings = false) }
             }
@@ -359,11 +343,7 @@ class SettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to clear credentials: $it" }
-                        ?: SAVE_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_clear_credentials))
             } finally {
                 _uiState.update { it.copy(isSavingSettings = false) }
             }
@@ -387,11 +367,7 @@ class SettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to export backup: $it" }
-                        ?: EXPORT_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_export))
             } finally {
                 _uiState.update { it.copy(isExporting = false) }
             }
@@ -417,17 +393,13 @@ class SettingsViewModel(
                     }
 
                     is BackupImportResult.Failure -> {
-                        emitMessage("Import failed: ${result.message}")
+                        emitMessage(uiText(R.string.settings_error_import_failed))
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { "Unable to read backup: $it" }
-                        ?: IMPORT_ERROR_MESSAGE
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_import_read))
             } finally {
                 _uiState.update { it.copy(isImporting = false) }
             }
@@ -440,34 +412,28 @@ class SettingsViewModel(
         _message.value = null
     }
 
-    private fun importSuccessMessage(summary: BackupImportSummary): String =
+    private fun importSuccessMessage(summary: BackupImportSummary): UiText =
         when (summary.mode) {
-            BackupImportMode.MERGE ->
-                "Backup merged: ${summary.addedCount} added, " +
-                    "${summary.updatedCount} updated, ${summary.skippedCount} skipped"
+            BackupImportMode.MERGE -> UiText.StringResource(
+                R.string.settings_import_merge_success,
+                listOf(summary.addedCount, summary.updatedCount, summary.skippedCount)
+            )
 
-            BackupImportMode.REPLACE ->
-                "Backup restored: ${summary.addedCount} imported, " +
-                    "${summary.removedCount} previous entries removed"
+            BackupImportMode.REPLACE -> UiText.StringResource(
+                R.string.settings_import_replace_success,
+                listOf(summary.addedCount, summary.removedCount)
+            )
         }
 
     companion object {
-        const val SETTINGS_SAVED_MESSAGE = "Settings saved"
-        const val CREDENTIALS_CLEARED_MESSAGE = "BYOK credentials cleared"
-        const val EXPORT_SUCCESS_MESSAGE = "Backup exported successfully"
-        const val EXPORT_ERROR_MESSAGE = "Unable to export backup. Try again."
-        const val IMPORT_ERROR_MESSAGE = "Unable to read the selected backup file."
-        const val LOAD_ERROR_MESSAGE = "Unable to load saved settings."
-        const val SAVE_ERROR_MESSAGE = "Unable to save settings. Try again."
+        val SETTINGS_SAVED_MESSAGE: UiText = uiText(R.string.settings_saved)
+        val CREDENTIALS_CLEARED_MESSAGE: UiText = uiText(R.string.settings_credentials_cleared)
+        val EXPORT_SUCCESS_MESSAGE: UiText = uiText(R.string.settings_export_success)
 
-        const val INCOMPLETE_BYOK_MESSAGE =
-            "Enter both the Twitch Client ID and Client Secret, or leave both blank."
-        const val BYOK_REQUIRED_MESSAGE =
-            "Twitch Client ID and Client Secret are required for Direct IGDB (BYOK)."
-        const val CUSTOM_PROXY_REQUIRED_MESSAGE =
-            "Worker URL is required for Custom Proxy mode."
-        const val INVALID_CUSTOM_PROXY_MESSAGE =
-            "Enter a valid HTTPS Worker URL (HTTP is allowed only for local development hosts)."
+        val INCOMPLETE_BYOK_MESSAGE: UiText = uiText(R.string.settings_error_byok_incomplete)
+        val BYOK_REQUIRED_MESSAGE: UiText = uiText(R.string.settings_error_byok_required)
+        val CUSTOM_PROXY_REQUIRED_MESSAGE: UiText = uiText(R.string.settings_error_custom_proxy_required)
+        val INVALID_CUSTOM_PROXY_MESSAGE: UiText = uiText(R.string.settings_error_custom_proxy_invalid)
 
         fun factory(
             preferences: AppPreferences,

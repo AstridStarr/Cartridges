@@ -76,11 +76,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -91,6 +91,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
@@ -102,14 +103,21 @@ import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.SearchResultCardSkeleton
 import io.github.astridstarr.cartridges.ui.components.SearchResultsSkeleton
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.components.localizedGenreFilterName
 import io.github.astridstarr.cartridges.ui.components.localizedLabel
-import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.components.rememberSkeletonShimmer
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.SearchSort
 import kotlinx.coroutines.flow.distinctUntilChanged
+
+private val IntSetSaver = listSaver<Set<Int>, Int>(
+    save = { it.toList() },
+    restore = { it.toSet() }
+)
 
 @Composable
 fun SearchRoute(
@@ -123,9 +131,9 @@ fun SearchRoute(
     val viewModel: SearchViewModel = viewModel(
         factory = SearchViewModel.factory(repository, preferences = preferences)
     )
-    val state by viewModel.uiState.collectAsState()
-    val messageEvent by viewModel.messageEvent.collectAsState()
-    val defaultAddStatus by viewModel.defaultAddStatus.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val messageEvent by viewModel.messageEvent.collectAsStateWithLifecycle()
+    val defaultAddStatus by viewModel.defaultAddStatus.collectAsStateWithLifecycle()
 
     SearchScreen(
         state = state,
@@ -153,7 +161,7 @@ fun SearchRoute(
 @Composable
 fun SearchScreen(
     state: SearchUiState,
-    messageEvent: Pair<Long, String>?,
+    messageEvent: Pair<Long, UiText>?,
     onQueryChange: (String) -> Unit,
     onSortChange: (SearchSort) -> Unit,
     onClearQuery: () -> Unit,
@@ -174,8 +182,12 @@ fun SearchScreen(
     val haptics = LocalAppHaptics.current
     val listState = rememberLazyListState()
     var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
-    var showFilters by remember { mutableStateOf(false) }
-    var pendingAddGame by remember { mutableStateOf<Game?>(null) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var pendingAddGameId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingAddGame = pendingAddGameId?.let { id ->
+        state.results.firstOrNull { it.id == id }
+    }
+    val messageText = messageEvent?.second?.asString()
 
     val onQuickAdd: (Game) -> Unit = { game ->
         val defaultStatus = defaultAddStatus
@@ -184,7 +196,7 @@ fun SearchScreen(
             onAddToLibrary(game, defaultStatus, false)
         } else {
             haptics.click()
-            pendingAddGame = game
+            pendingAddGameId = game.id
         }
     }
 
@@ -201,9 +213,9 @@ fun SearchScreen(
     }
 
     LaunchedEffect(messageEvent?.first) {
-        if (messageEvent != null) {
+        if (messageText != null) {
             try {
-                snackbarHostState.showSnackbar(messageEvent.second)
+                snackbarHostState.showSnackbar(messageText)
             } finally {
                 onMessageShown()
             }
@@ -311,7 +323,7 @@ fun SearchScreen(
                         0 -> SearchInitialPrompt()
                         1 -> SearchLoadingState()
                         2 -> SearchErrorState(
-                            message = state.errorMessage.orEmpty(),
+                            message = state.errorMessage?.asString().orEmpty(),
                             onRetry = onRetry
                         )
                         3 -> SearchNoResultsState(
@@ -357,10 +369,10 @@ fun SearchScreen(
         AddToLibraryDialog(
             gameTitle = game.title,
             onConfirm = { status, makeDefault ->
-                pendingAddGame = null
+                pendingAddGameId = null
                 onAddToLibrary(game, status, makeDefault)
             },
-            onDismiss = { pendingAddGame = null }
+            onDismiss = { pendingAddGameId = null }
         )
     }
 }
@@ -438,16 +450,22 @@ private fun FilterBottomSheetContent(
 ) {
     val haptics = LocalAppHaptics.current
     val normalizedInitial = remember(initialFilters) { initialFilters.normalized() }
-    var platformIds by remember(normalizedInitial) { mutableStateOf(normalizedInitial.platformIds) }
-    var genreIds by remember(normalizedInitial) { mutableStateOf(normalizedInitial.genreIds) }
-    var yearFromText by remember(normalizedInitial) {
+    var platformIds by rememberSaveable(normalizedInitial, stateSaver = IntSetSaver) {
+        mutableStateOf(normalizedInitial.platformIds)
+    }
+    var genreIds by rememberSaveable(normalizedInitial, stateSaver = IntSetSaver) {
+        mutableStateOf(normalizedInitial.genreIds)
+    }
+    var yearFromText by rememberSaveable(normalizedInitial) {
         mutableStateOf(normalizedInitial.yearFrom?.toString().orEmpty())
     }
-    var yearToText by remember(normalizedInitial) {
+    var yearToText by rememberSaveable(normalizedInitial) {
         mutableStateOf(normalizedInitial.yearTo?.toString().orEmpty())
     }
-    var minRating by remember(normalizedInitial) { mutableStateOf(normalizedInitial.minRating) }
-    var namesCleared by remember(normalizedInitial) { mutableStateOf(false) }
+    var minRating by rememberSaveable(normalizedInitial) {
+        mutableStateOf(normalizedInitial.minRating)
+    }
+    var namesCleared by rememberSaveable(normalizedInitial) { mutableStateOf(false) }
 
     val parsedFrom = yearFromText.toIntOrNull()
     val parsedTo = yearToText.toIntOrNull()
@@ -692,7 +710,7 @@ private fun SearchResultsList(
     onOpenGame: (String) -> Unit,
     hasMore: Boolean,
     isLoadingMore: Boolean,
-    loadMoreError: String?,
+    loadMoreError: UiText?,
     onLoadMore: () -> Unit
 ) {
     LaunchedEffect(
@@ -755,11 +773,12 @@ private fun SearchResultsList(
 @Composable
 private fun SearchLoadMoreFooter(
     isLoadingMore: Boolean,
-    errorMessage: String?,
+    errorMessage: UiText?,
     onRetry: () -> Unit
 ) {
+    val errorText = errorMessage?.asString()
     if (isLoadingMore) {
-        val brush = rememberSkeletonBrush()
+        val shimmer = rememberSkeletonShimmer()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -767,10 +786,10 @@ private fun SearchLoadMoreFooter(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             repeat(2) {
-                SearchResultCardSkeleton(brush = brush)
+                SearchResultCardSkeleton(shimmer = shimmer)
             }
         }
-    } else if (errorMessage != null) {
+    } else if (errorText != null) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -778,7 +797,7 @@ private fun SearchLoadMoreFooter(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = errorMessage,
+                text = errorText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
@@ -992,6 +1011,7 @@ private fun SearchErrorState(
         },
         title = stringResource(R.string.search_error_title),
         body = message,
+        isError = true,
         action = {
             Button(onClick = onRetry) {
                 Text(stringResource(R.string.search_retry))

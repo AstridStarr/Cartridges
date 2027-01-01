@@ -1,7 +1,9 @@
 package io.github.astridstarr.cartridges.ui.settings
 
+import io.github.astridstarr.cartridges.ui.components.UiText
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import io.github.astridstarr.cartridges.R
 import androidx.datastore.preferences.core.emptyPreferences
 import io.github.astridstarr.cartridges.data.backup.BackupFileStore
 import io.github.astridstarr.cartridges.data.backup.BackupImportMode
@@ -417,7 +419,7 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isExporting)
-        assertEquals("Unable to export backup: Disk full", viewModel.message.value)
+        assertEquals(UiText.StringResource(R.string.settings_error_export), viewModel.message.value)
         assertTrue(setup.fileStore.files.isEmpty())
     }
 
@@ -457,7 +459,10 @@ class SettingsViewModelTest {
 
             assertFalse(viewModel.uiState.value.isImporting)
             assertEquals(
-                "Backup merged: 1 added, 1 updated, 0 skipped",
+                UiText.StringResource(
+                    R.string.settings_import_merge_success,
+                    listOf(1, 1, 0)
+                ),
                 viewModel.message.value
             )
             assertEquals("Elden Ring", setup.repository.getGame("igdb:1")?.title)
@@ -491,7 +496,10 @@ class SettingsViewModelTest {
 
             assertFalse(viewModel.uiState.value.isImporting)
             assertEquals(
-                "Backup restored: 1 imported, 1 previous entries removed",
+                UiText.StringResource(
+                    R.string.settings_import_replace_success,
+                    listOf(1, 1)
+                ),
                 viewModel.message.value
             )
             assertNull(setup.repository.getGame("igdb:old"))
@@ -512,7 +520,7 @@ class SettingsViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isImporting)
-            assertTrue(viewModel.message.value?.startsWith("Import failed:") == true)
+            assertEquals(UiText.StringResource(R.string.settings_error_import_failed), viewModel.message.value)
             assertNotNull(setup.repository.getGame("igdb:keep"))
         }
 
@@ -527,7 +535,7 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.isImporting)
-        assertEquals("Unable to read backup: Permission denied", viewModel.message.value)
+        assertEquals(UiText.StringResource(R.string.settings_error_import_read), viewModel.message.value)
     }
 
     @Test

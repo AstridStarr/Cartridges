@@ -8,14 +8,14 @@ enum class MetadataProviderMode(
 ) {
     DEFAULT_PROXY(
         "Default Proxy",
-        "Zero-config IGDB metadata through the Cartridges Cloudflare Worker"
+        "Zero-config hosted IGDB proxy"
     ),
     CUSTOM_PROXY(
         "Custom Proxy",
-        "Use your own self-hosted Cartridges IGDB Cloudflare Worker"
+        "Self-hosted Cartridges IGDB proxy"
     ),
     BYOK_IGDB(
         "BYOK (Direct IGDB)",
-        "Personal Twitch/IGDB credentials with direct IGDB v4 requests"
+        "Direct IGDB with your own Twitch keys"
     )
 }

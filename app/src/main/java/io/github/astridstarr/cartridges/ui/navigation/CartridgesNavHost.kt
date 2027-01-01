@@ -35,7 +35,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -192,7 +192,7 @@ fun CartridgesApp(
             container.libraryRepository.clearCaches()
         }
     }
-    val hapticsEnabled by container.preferences.hapticsEnabled.collectAsState(initial = true)
+    val hapticsEnabled by container.preferences.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
 
     ProvideAppHaptics(enabled = hapticsEnabled) {
         Surface(
@@ -296,7 +296,8 @@ fun CartridgesApp(
                         preferences = container.preferences,
                         onOpenGenre = openBrowseGenre,
                         onOpenPlatform = openBrowsePlatform,
-                        onOpenCompany = openBrowseCompany
+                        onOpenCompany = openBrowseCompany,
+                        applicationScope = container.applicationScope
                     )
                 }
             }

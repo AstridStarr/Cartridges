@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
@@ -14,6 +15,9 @@ import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataSource
 import io.github.astridstarr.cartridges.domain.model.SearchFilters
 import io.github.astridstarr.cartridges.domain.model.SearchSort
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.labelRes
+import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -41,7 +45,7 @@ data class SearchUiState(
     val isSearching: Boolean = false,
     val results: List<Game> = emptyList(),
     val source: MetadataSource? = null,
-    val errorMessage: String? = null,
+    val errorMessage: UiText? = null,
     val lastSearchedQuery: String = "",
     val savedGameIds: Set<String> = emptySet(),
     val addingGameIds: Set<String> = emptySet(),
@@ -49,11 +53,11 @@ data class SearchUiState(
     val isLoadingMore: Boolean = false,
     val hasMore: Boolean = false,
     val nextOffset: Int = 0,
-    val loadMoreError: String? = null
+    val loadMoreError: UiText? = null
 ) {
     /** Display label for the active metadata provider, if a search has resolved. */
-    val tierLabel: String?
-        get() = source?.displayName
+    val tierLabel: UiText?
+        get() = source?.let { UiText.StringResource(it.labelRes()) }
 
     val showInitialPrompt: Boolean
         get() = !isSearching &&
@@ -84,17 +88,17 @@ class SearchViewModel(
     val defaultAddStatus: StateFlow<GameStatus?> =
         preferences?.defaultAddStatus?.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = null
         ) ?: MutableStateFlow<GameStatus?>(null).asStateFlow()
 
     private val messageIdCounter = AtomicLong(0L)
 
-    private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+    private val _message = MutableStateFlow<UiText?>(null)
+    val message: StateFlow<UiText?> = _message.asStateFlow()
 
-    private val _messageEvent = MutableStateFlow<Pair<Long, String>?>(null)
-    val messageEvent: StateFlow<Pair<Long, String>?> = _messageEvent.asStateFlow()
+    private val _messageEvent = MutableStateFlow<Pair<Long, UiText>?>(null)
+    val messageEvent: StateFlow<Pair<Long, UiText>?> = _messageEvent.asStateFlow()
 
     private var searchJob: Job? = null
     private var loadMoreJob: Job? = null
@@ -118,7 +122,7 @@ class SearchViewModel(
     private fun hasActiveSearch(query: String, filters: SearchFilters): Boolean =
         query.length >= MIN_QUERY_LENGTH || !filters.isEmpty
 
-    private fun emitMessage(text: String) {
+    private fun emitMessage(text: UiText) {
         _messageEvent.value = messageIdCounter.incrementAndGet() to text
         _message.value = text
     }
@@ -308,8 +312,7 @@ class SearchViewModel(
                 _uiState.update { current ->
                     current.copy(
                         isLoadingMore = false,
-                        loadMoreError = e.message?.trim()?.takeIf { it.isNotEmpty() }
-                            ?: DEFAULT_SEARCH_ERROR
+                        loadMoreError = mapThrowableToUiText(e, R.string.search_error_load_more)
                     )
                 }
             }
@@ -343,10 +346,7 @@ class SearchViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emitMessage(
-                    e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: DEFAULT_ADD_ERROR
-                )
+                emitMessage(mapThrowableToUiText(e, R.string.search_error_add))
             } finally {
                 _uiState.update { state ->
                     state.copy(addingGameIds = state.addingGameIds - game.id)
@@ -409,8 +409,7 @@ class SearchViewModel(
                     isSearching = false,
                     results = emptyList(),
                     source = null,
-                    errorMessage = e.message?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: DEFAULT_SEARCH_ERROR,
+                    errorMessage = mapThrowableToUiText(e, R.string.search_error_default),
                     lastSearchedQuery = query,
                     isLoadingMore = false,
                     hasMore = false,
@@ -426,10 +425,6 @@ class SearchViewModel(
         const val MIN_QUERY_LENGTH = 2
         const val MAX_QUERY_LENGTH = 120
         const val PAGE_SIZE = 20
-
-        private const val DEFAULT_SEARCH_ERROR =
-            "Unable to search games. Check your connection and try again."
-        private const val DEFAULT_ADD_ERROR = "Unable to add this game to your library."
 
         fun factory(
             repository: LibraryRepository,

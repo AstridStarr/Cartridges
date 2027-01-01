@@ -50,7 +50,6 @@ import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -62,11 +61,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.HomeSkeleton
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.data.remote.IgdbImageUrls
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
@@ -89,8 +91,8 @@ fun HomeRoute(
     val viewModel: HomeViewModel = viewModel(
         factory = HomeViewModel.factory(repository)
     )
-    val state by viewModel.uiState.collectAsState()
-    val messageEvent by viewModel.messageEvent.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val messageEvent by viewModel.messageEvent.collectAsStateWithLifecycle()
 
     HomeScreen(
         state = state,
@@ -114,7 +116,7 @@ fun HomeRoute(
 @Composable
 fun HomeScreen(
     state: HomeUiState,
-    messageEvent: Pair<Long, String>?,
+    messageEvent: Pair<Long, UiText>?,
     onMessageShown: () -> Unit,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
@@ -128,6 +130,7 @@ fun HomeScreen(
     val haptics = LocalAppHaptics.current
     val listState = rememberLazyListState()
     var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
+    val messageText = messageEvent?.second?.asString()
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > lastHandledTrigger) {
@@ -142,9 +145,9 @@ fun HomeScreen(
     }
 
     LaunchedEffect(messageEvent?.first) {
-        if (messageEvent != null) {
+        if (messageText != null) {
             try {
-                snackbarHostState.showSnackbar(messageEvent.second)
+                snackbarHostState.showSnackbar(messageText)
             } finally {
                 onMessageShown()
             }
@@ -190,7 +193,8 @@ fun HomeScreen(
                 when (phase) {
                     0 -> HomeLoadingState()
                     1 -> HomeErrorState(
-                        message = state.errorMessage ?: stringResource(R.string.home_error_body),
+                        message = state.errorMessage?.asString()
+                            ?: stringResource(R.string.home_error_body),
                         onRetry = onRefresh
                     )
                     else -> state.feed?.let { feed ->

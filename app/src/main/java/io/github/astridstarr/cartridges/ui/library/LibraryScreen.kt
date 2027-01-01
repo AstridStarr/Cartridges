@@ -66,7 +66,6 @@ import androidx.compose.ui.text.input.ImeAction
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,11 +79,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
 import io.github.astridstarr.cartridges.ui.components.LibrarySkeleton
+import io.github.astridstarr.cartridges.ui.components.UiText
+import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.components.formatRatingDisplay
 import io.github.astridstarr.cartridges.ui.components.localizedLabel
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
@@ -104,8 +106,8 @@ fun LibraryRoute(
     val viewModel: LibraryViewModel = viewModel(
         factory = LibraryViewModel.factory(repository)
     )
-    val state by viewModel.uiState.collectAsState()
-    val errorMessage by viewModel.errorMessage.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
 
     LibraryScreen(
         state = state,
@@ -127,7 +129,7 @@ fun LibraryRoute(
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
-    errorMessage: String?,
+    errorMessage: UiText?,
     onQueryChange: (String) -> Unit,
     onStatusFilterChange: (GameStatus?) -> Unit,
     onSortChange: (LibrarySort) -> Unit,
@@ -143,6 +145,7 @@ fun LibraryScreen(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val listState = rememberLazyListState()
     var lastHandledTrigger by rememberSaveable { mutableIntStateOf(scrollToTopTrigger) }
+    val errorText = errorMessage?.asString()
 
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > lastHandledTrigger) {
@@ -157,9 +160,9 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(errorMessage) {
-        if (errorMessage != null) {
+        if (errorText != null) {
             try {
-                snackbarHostState.showSnackbar(errorMessage)
+                snackbarHostState.showSnackbar(errorText)
             } finally {
                 onErrorShown()
             }

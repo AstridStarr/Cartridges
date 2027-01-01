@@ -47,7 +47,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -58,6 +57,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.astridstarr.cartridges.R
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
@@ -69,8 +69,9 @@ import io.github.astridstarr.cartridges.ui.components.BrowseCardSkeleton
 import io.github.astridstarr.cartridges.ui.components.BrowseGridSkeleton
 import io.github.astridstarr.cartridges.ui.components.CenteredStatusState
 import io.github.astridstarr.cartridges.ui.components.GameCoverImage
+import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.components.localizedLabel
-import io.github.astridstarr.cartridges.ui.components.rememberSkeletonBrush
+import io.github.astridstarr.cartridges.ui.components.rememberSkeletonShimmer
 import io.github.astridstarr.cartridges.ui.theme.EmphasizedDecelerateEasing
 import io.github.astridstarr.cartridges.ui.theme.LocalAppHaptics
 import io.github.astridstarr.cartridges.ui.theme.MotionDuration
@@ -95,7 +96,7 @@ fun BrowseRoute(
             filters = filters
         )
     )
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     BrowseScreen(
         state = state,
@@ -182,7 +183,7 @@ fun BrowseScreen(
                     when (phase) {
                         0 -> BrowseLoadingState()
                         1 -> BrowseErrorState(
-                            message = state.errorMessage.orEmpty(),
+                            message = state.errorMessage?.asString().orEmpty(),
                             onRetry = onRetry
                         )
                         2 -> BrowseEmptyState()
@@ -240,7 +241,7 @@ private fun BrowseGrid(
     onLoadMore: () -> Unit
 ) {
     val gridState = rememberLazyGridState()
-    val skeletonBrush = rememberSkeletonBrush()
+    val skeletonShimmer = if (state.isLoadingMore) rememberSkeletonShimmer() else null
 
     LaunchedEffect(
         gridState,
@@ -286,11 +287,12 @@ private fun BrowseGrid(
             )
         }
         if (state.isLoadingMore) {
+            val activeShimmer = requireNotNull(skeletonShimmer)
             items(
                 count = 3,
                 key = { "browse_skeleton_$it" }
             ) {
-                BrowseCardSkeleton(brush = skeletonBrush)
+                BrowseCardSkeleton(shimmer = activeShimmer)
             }
         }
         if (state.loadMoreError != null && !state.isLoadingMore) {
@@ -299,7 +301,7 @@ private fun BrowseGrid(
                 span = { GridItemSpan(maxLineSpan) }
             ) {
                 BrowseGridFooter(
-                    errorMessage = state.loadMoreError,
+                    errorMessage = state.loadMoreError?.asString().orEmpty(),
                     onRetry = onLoadMore
                 )
             }
