@@ -14,6 +14,7 @@ import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
 import io.github.astridstarr.cartridges.domain.model.MetadataSource
 import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
 import io.github.astridstarr.cartridges.domain.model.SearchSort
+import io.github.astridstarr.cartridges.domain.model.ThemeMode
 import java.util.Locale
 
 @StringRes
@@ -99,6 +100,16 @@ fun MetadataSource.labelRes(): Int = when (this) {
 
 @Composable
 fun MetadataSource.localizedLabel(): String = stringResource(labelRes())
+
+@StringRes
+fun ThemeMode.labelRes(): Int = when (this) {
+    ThemeMode.SYSTEM -> R.string.theme_system
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
+}
+
+@Composable
+fun ThemeMode.localizedLabel(): String = stringResource(labelRes())
 
 @StringRes
 fun ProtonDbTier.labelRes(): Int = when (this) {

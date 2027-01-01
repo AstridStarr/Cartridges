@@ -15,6 +15,7 @@ import io.github.astridstarr.cartridges.data.remote.TwitchAccessToken
 import io.github.astridstarr.cartridges.data.remote.TwitchTokenCache
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.ThemeMode
 import java.io.IOException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +33,9 @@ data class AppSettings(
     val byokTwitchClientSecret: String = "",
     val showNsfw: Boolean = false,
     val hapticsEnabled: Boolean = true,
-    val defaultAddStatus: GameStatus? = null
+    val defaultAddStatus: GameStatus? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColorEnabled: Boolean = true
 ) {
     val hasByokCredentials: Boolean
         get() = byokTwitchClientId.isNotBlank() && byokTwitchClientSecret.isNotBlank()
@@ -44,7 +47,8 @@ data class AppSettings(
         "AppSettings(providerMode=$providerMode, customProxyUrl=$customProxyUrl, " +
             "byokTwitchClientId=${if (byokTwitchClientId.isBlank()) "" else "REDACTED"}, " +
             "byokTwitchClientSecret=${if (byokTwitchClientSecret.isBlank()) "" else "REDACTED"}, showNsfw=$showNsfw, " +
-            "hapticsEnabled=$hapticsEnabled, defaultAddStatus=$defaultAddStatus)"
+            "hapticsEnabled=$hapticsEnabled, defaultAddStatus=$defaultAddStatus, " +
+            "themeMode=$themeMode, dynamicColorEnabled=$dynamicColorEnabled)"
 }
 
 /**
@@ -99,6 +103,12 @@ class AppPreferences(
     val defaultAddStatus: Flow<GameStatus?> =
         settings.map { it.defaultAddStatus }
 
+    val themeMode: Flow<ThemeMode> =
+        settings.map { it.themeMode }
+
+    val dynamicColorEnabled: Flow<Boolean> =
+        settings.map { it.dynamicColorEnabled }
+
     suspend fun getSettings(): AppSettings = settings.first()
 
     suspend fun setProviderMode(mode: MetadataProviderMode) {
@@ -137,6 +147,18 @@ class AppPreferences(
             } else {
                 prefs[KEY_DEFAULT_ADD_STATUS] = status.name
             }
+        }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        dataStore.edit { prefs ->
+            prefs[KEY_THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DYNAMIC_COLOR_ENABLED] = enabled
         }
     }
 
@@ -231,7 +253,9 @@ class AppPreferences(
             byokTwitchClientSecret = decryptedSecret,
             showNsfw = prefs[KEY_SHOW_NSFW] ?: false,
             hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
-            defaultAddStatus = parseDefaultAddStatus(prefs[KEY_DEFAULT_ADD_STATUS])
+            defaultAddStatus = parseDefaultAddStatus(prefs[KEY_DEFAULT_ADD_STATUS]),
+            themeMode = parseThemeMode(prefs[KEY_THEME_MODE]),
+            dynamicColorEnabled = prefs[KEY_DYNAMIC_COLOR_ENABLED] ?: true
         )
     }
 
@@ -261,6 +285,12 @@ class AppPreferences(
         return GameStatus.entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
     }
 
+    private fun parseThemeMode(raw: String?): ThemeMode {
+        val normalized = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return ThemeMode.SYSTEM
+        return ThemeMode.entries.firstOrNull { it.name.equals(normalized, ignoreCase = true) }
+            ?: ThemeMode.SYSTEM
+    }
+
     companion object {
         const val DATA_STORE_NAME = "cartridges_settings"
 
@@ -273,6 +303,8 @@ class AppPreferences(
         private val KEY_SHOW_NSFW = booleanPreferencesKey("show_nsfw")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_DEFAULT_ADD_STATUS = stringPreferencesKey("default_add_status")
+        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
     }
 }
 

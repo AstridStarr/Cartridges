@@ -15,8 +15,10 @@ import io.github.astridstarr.cartridges.data.backup.BackupImportSummary
 import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.remote.ProxyIgdbClient
+import io.github.astridstarr.cartridges.di.ConnectionTester
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.ThemeMode
 import io.github.astridstarr.cartridges.ui.components.UiText
 import io.github.astridstarr.cartridges.ui.components.mapThrowableToUiText
 import io.github.astridstarr.cartridges.ui.components.uiText
@@ -50,12 +52,15 @@ data class SettingsUiState(
     val showNsfw: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val defaultAddStatus: GameStatus? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColorEnabled: Boolean = true,
     val isSavingSettings: Boolean = false,
     val isExporting: Boolean = false,
-    val isImporting: Boolean = false
+    val isImporting: Boolean = false,
+    val isTestingConnection: Boolean = false
 ) {
     val isBusy: Boolean
-        get() = isSavingSettings || isExporting || isImporting
+        get() = isSavingSettings || isExporting || isImporting || isTestingConnection
 
     val canEdit: Boolean
         get() = !isLoading && !isBusy
@@ -70,7 +75,9 @@ data class SettingsUiState(
             "byokClientSecret=${if (byokClientSecret.isBlank()) "" else "REDACTED"}, " +
             "byokCredentialsError=$byokCredentialsError, showNsfw=$showNsfw, " +
             "hapticsEnabled=$hapticsEnabled, defaultAddStatus=$defaultAddStatus, " +
-            "isSavingSettings=$isSavingSettings, isExporting=$isExporting, isImporting=$isImporting)"
+            "themeMode=$themeMode, dynamicColorEnabled=$dynamicColorEnabled, " +
+            "isSavingSettings=$isSavingSettings, isExporting=$isExporting, " +
+            "isImporting=$isImporting, isTestingConnection=$isTestingConnection)"
 }
 
 /**
@@ -81,7 +88,8 @@ class SettingsViewModel(
     private val preferences: AppPreferences,
     private val backupManager: BackupManager,
     private val backupFileStore: BackupFileStore,
-    private val onSettingsSaved: () -> Unit = {}
+    private val onSettingsSaved: () -> Unit = {},
+    private val connectionTester: ConnectionTester? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -117,7 +125,9 @@ class SettingsViewModel(
                         byokClientSecret = settings.byokTwitchClientSecret,
                         showNsfw = settings.showNsfw,
                         hapticsEnabled = settings.hapticsEnabled,
-                        defaultAddStatus = settings.defaultAddStatus
+                        defaultAddStatus = settings.defaultAddStatus,
+                        themeMode = settings.themeMode,
+                        dynamicColorEnabled = settings.dynamicColorEnabled
                     )
                 }
             } catch (e: CancellationException) {
@@ -206,6 +216,127 @@ class SettingsViewModel(
             } catch (e: Exception) {
                 _uiState.update { it.copy(defaultAddStatus = previous) }
                 emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
+            }
+        }
+    }
+
+    /** Persists the theme override immediately; does not affect metadata caches. */
+    fun onThemeModeChange(mode: ThemeMode) {
+        val current = _uiState.value
+        if (current.isLoading || current.themeMode == mode) return
+        val previous = current.themeMode
+        _uiState.update { it.copy(themeMode = mode) }
+        viewModelScope.launch {
+            try {
+                preferences.setThemeMode(mode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(themeMode = previous) }
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
+            }
+        }
+    }
+
+    /** Persists the dynamic color toggle immediately; does not affect metadata caches. */
+    fun onDynamicColorChange(enabled: Boolean) {
+        val current = _uiState.value
+        if (current.isLoading || current.dynamicColorEnabled == enabled) return
+        val previous = current.dynamicColorEnabled
+        _uiState.update { it.copy(dynamicColorEnabled = enabled) }
+        viewModelScope.launch {
+            try {
+                preferences.setDynamicColorEnabled(enabled)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(dynamicColorEnabled = previous) }
+                emitMessage(mapThrowableToUiText(e, R.string.settings_error_save))
+            }
+        }
+    }
+
+    /**
+     * Validates the currently typed provider draft and probes the configured
+     * endpoint without persisting it. Reports success or a humanized failure
+     * through the one-shot snackbar message.
+     */
+    fun testConnection() {
+        val current = _uiState.value
+        if (current.isLoading || current.isBusy) return
+        if (current.providerMode == MetadataProviderMode.DEFAULT_PROXY) return
+
+        val trimmedClientId = current.byokClientId.trim()
+        val trimmedClientSecret = current.byokClientSecret.trim()
+        val trimmedCustomProxyUrl = current.customProxyUrl.trim()
+
+        val byokError = if (current.providerMode == MetadataProviderMode.BYOK_IGDB) {
+            when {
+                trimmedClientId.isEmpty() || trimmedClientSecret.isEmpty() -> {
+                    if (trimmedClientId.isNotEmpty() != trimmedClientSecret.isNotEmpty()) {
+                        INCOMPLETE_BYOK_MESSAGE
+                    } else {
+                        BYOK_REQUIRED_MESSAGE
+                    }
+                }
+
+                else -> null
+            }
+        } else {
+            null
+        }
+        val normalizedCustomProxyUrl = ProxyIgdbClient.normalizeProxyBaseUrl(
+            trimmedCustomProxyUrl
+        )
+        val customProxyError = if (current.providerMode == MetadataProviderMode.CUSTOM_PROXY) {
+            when {
+                trimmedCustomProxyUrl.isEmpty() -> CUSTOM_PROXY_REQUIRED_MESSAGE
+                normalizedCustomProxyUrl == null -> INVALID_CUSTOM_PROXY_MESSAGE
+                else -> null
+            }
+        } else {
+            null
+        }
+
+        if (byokError != null) {
+            _uiState.update { it.copy(byokCredentialsError = byokError) }
+            return
+        }
+        if (customProxyError != null) {
+            _uiState.update { it.copy(customProxyUrlError = customProxyError) }
+            return
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                isTestingConnection = true,
+                byokCredentialsError = null,
+                customProxyUrlError = null
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val tester = connectionTester
+                if (tester != null) {
+                    when (current.providerMode) {
+                        MetadataProviderMode.CUSTOM_PROXY ->
+                            tester.testCustomProxy(requireNotNull(normalizedCustomProxyUrl))
+
+                        MetadataProviderMode.BYOK_IGDB ->
+                            tester.testDirectIgdb(trimmedClientId, trimmedClientSecret)
+
+                        MetadataProviderMode.DEFAULT_PROXY -> Unit
+                    }
+                }
+                emitMessage(uiText(R.string.settings_test_connection_success))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emitMessage(
+                    mapThrowableToUiText(e, R.string.settings_test_connection_failed)
+                )
+            } finally {
+                _uiState.update { it.copy(isTestingConnection = false) }
             }
         }
     }
@@ -439,14 +570,16 @@ class SettingsViewModel(
             preferences: AppPreferences,
             backupManager: BackupManager,
             backupFileStore: BackupFileStore,
-            onSettingsSaved: () -> Unit = {}
+            onSettingsSaved: () -> Unit = {},
+            connectionTester: ConnectionTester? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 SettingsViewModel(
                     preferences = preferences,
                     backupManager = backupManager,
                     backupFileStore = backupFileStore,
-                    onSettingsSaved = onSettingsSaved
+                    onSettingsSaved = onSettingsSaved,
+                    connectionTester = connectionTester
                 )
             }
         }

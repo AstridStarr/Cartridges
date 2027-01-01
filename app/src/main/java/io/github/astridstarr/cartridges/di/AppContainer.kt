@@ -9,6 +9,7 @@ import io.github.astridstarr.cartridges.data.backup.ContentResolverBackupFileSto
 import io.github.astridstarr.cartridges.data.local.CartridgesDatabase
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.remote.DirectIgdbClient
+import io.github.astridstarr.cartridges.data.remote.InMemoryTwitchTokenCache
 import io.github.astridstarr.cartridges.data.remote.MetadataOrchestrator
 import io.github.astridstarr.cartridges.data.remote.ProtonDbClient
 import io.github.astridstarr.cartridges.data.remote.ProxyIgdbClient
@@ -20,6 +21,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.Cache
 import okhttp3.OkHttpClient
+
+/**
+ * Lightweight connection probes for the Settings screen. Implementations must
+ * throw on any validation, authentication, HTTP, or network failure.
+ */
+interface ConnectionTester {
+    suspend fun testCustomProxy(baseUrl: String)
+    suspend fun testDirectIgdb(clientId: String, clientSecret: String)
+}
 
 /**
  * Manual dependency container for Cartridges.
@@ -96,6 +106,26 @@ class AppContainer(context: Context) {
 
     val backupFileStore: BackupFileStore by lazy {
         ContentResolverBackupFileStore(appContext.contentResolver)
+    }
+
+    val connectionTester: ConnectionTester by lazy {
+        object : ConnectionTester {
+            override suspend fun testCustomProxy(baseUrl: String) {
+                ProxyIgdbClient(
+                    baseUrl = baseUrl,
+                    httpClient = httpClient.newBuilder().cache(null).build()
+                ).checkHealth()
+            }
+
+            override suspend fun testDirectIgdb(clientId: String, clientSecret: String) {
+                DirectIgdbClient(
+                    clientId = clientId,
+                    clientSecret = clientSecret,
+                    tokenCache = InMemoryTwitchTokenCache(),
+                    httpClient = httpClient.newBuilder().cache(null).build()
+                ).getAccessToken(forceRefresh = true)
+            }
+        }
     }
 
     companion object {

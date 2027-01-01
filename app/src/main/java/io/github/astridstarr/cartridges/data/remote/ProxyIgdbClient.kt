@@ -160,6 +160,46 @@ class ProxyIgdbClient(
     ): HomeDiscoveryFeed =
         getHome(limit, includeNsfw).toFeed()
 
+    /**
+     * Sends `GET <baseUrl>/health` to verify that a proxy endpoint is reachable
+     * and responding successfully. Throws [ProxyIgdbException] on invalid URLs,
+     * non-2xx responses, or network failures.
+     */
+    suspend fun checkHealth() {
+        val normalizedBase = normalizeProxyBaseUrl(baseUrl)
+            ?: throw ProxyIgdbException(null, "Invalid proxy base URL: $baseUrl")
+        val healthUrl = normalizedBase.toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.addPathSegment("health")
+            ?.build()
+            ?: throw ProxyIgdbException(null, "Invalid proxy base URL: $baseUrl")
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(healthUrl)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            try {
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw ProxyIgdbException(
+                            response.code,
+                            "IGDB proxy health check failed with HTTP ${response.code}"
+                        )
+                    }
+                }
+            } catch (e: ProxyIgdbException) {
+                throw e
+            } catch (e: IOException) {
+                throw ProxyIgdbException(
+                    statusCode = null,
+                    message = "IGDB proxy health check failed: ${e.message ?: e.javaClass.simpleName}",
+                    cause = e
+                )
+            }
+        }
+    }
+
     private fun endpointUrl(vararg segments: String): HttpUrl {
         val parsedBase = baseUrl.trim().trimEnd('/').toHttpUrlOrNull()
             ?: throw ProxyIgdbException(null, "Invalid proxy base URL: $baseUrl")

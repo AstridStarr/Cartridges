@@ -268,7 +268,8 @@ fun CartridgesApp(
                         backupFileStore = container.backupFileStore,
                         onSettingsSaved = onSettingsSaved,
                         onBack = onBack,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        connectionTester = container.connectionTester
                     )
                 }
             }

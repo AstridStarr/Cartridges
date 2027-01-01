@@ -62,6 +62,7 @@ class LibraryViewModelTest {
         status: GameStatus = GameStatus.BACKLOG,
         pinned: Boolean = false,
         rating: Float? = null,
+        completionHours: Double? = null,
         genres: List<String> = emptyList(),
         developers: List<String> = emptyList(),
         addedAt: Long = 1_000L,
@@ -72,6 +73,7 @@ class LibraryViewModelTest {
         userStatus = status,
         isPinned = pinned,
         userRating = rating,
+        userCompletionHours = completionHours,
         genres = genres,
         developers = developers,
         addedAt = addedAt,
@@ -244,6 +246,64 @@ class LibraryViewModelTest {
             assertTrue(viewModel.uiState.value.pinnedGames.isEmpty())
             assertEquals(listOf("Elden Ring"), viewModel.uiState.value.games.map { it.title })
         }
+
+    @Test
+    fun statsSummarizeCountsCompletionHoursAndAverageRating() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.seed(
+                game(
+                    id = "igdb:1",
+                    title = "Elden Ring",
+                    status = GameStatus.PLAYING,
+                    rating = 4.5f,
+                    completionHours = 120.5
+                ),
+                game(
+                    id = "igdb:2",
+                    title = "Hades",
+                    status = GameStatus.COMPLETED,
+                    rating = 4.0f,
+                    completionHours = 22.0
+                ),
+                game(
+                    id = "igdb:3",
+                    title = "Celeste",
+                    status = GameStatus.BACKLOG
+                ),
+                game(
+                    id = "igdb:4",
+                    title = "Hollow Knight",
+                    status = GameStatus.BACKLOG,
+                    rating = 5.0f
+                )
+            )
+            val viewModel = viewModel(setup)
+            advanceUntilIdle()
+
+            val stats = viewModel.uiState.value.stats
+            assertEquals(4, stats.totalGames)
+            assertEquals(1, stats.playingCount)
+            assertEquals(1, stats.completedCount)
+            assertEquals(2, stats.backlogCount)
+            assertEquals(142.5, stats.totalHours, 0.0001)
+            assertEquals(4.5f, stats.averageRating!!, 0.0001f)
+        }
+
+    @Test
+    fun statsAreEmptyWhenLibraryEmpty() = runTest(mainDispatcherRule.testDispatcher) {
+        val setup = TestSetup()
+        val viewModel = viewModel(setup)
+        advanceUntilIdle()
+
+        val stats = viewModel.uiState.value.stats
+        assertEquals(0, stats.totalGames)
+        assertEquals(0, stats.playingCount)
+        assertEquals(0, stats.completedCount)
+        assertEquals(0, stats.backlogCount)
+        assertEquals(0.0, stats.totalHours, 0.0001)
+        assertNull(stats.averageRating)
+    }
 
     @Test
     fun sortByRatingOrdersRatedGamesHighestFirstWithUnratedLast() =

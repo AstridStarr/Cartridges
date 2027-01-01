@@ -2,6 +2,7 @@
 
 package io.github.astridstarr.cartridges.ui.settings
 
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -86,8 +87,10 @@ import io.github.astridstarr.cartridges.data.backup.BackupFileStore
 import io.github.astridstarr.cartridges.data.backup.BackupImportMode
 import io.github.astridstarr.cartridges.data.backup.BackupManager
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
+import io.github.astridstarr.cartridges.di.ConnectionTester
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.ThemeMode
 import io.github.astridstarr.cartridges.ui.components.UiText
 import io.github.astridstarr.cartridges.ui.components.asString
 import io.github.astridstarr.cartridges.ui.components.localizedDescription
@@ -105,14 +108,16 @@ fun SettingsRoute(
     backupFileStore: BackupFileStore,
     onSettingsSaved: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    connectionTester: ConnectionTester? = null
 ) {
     val viewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.factory(
             preferences = preferences,
             backupManager = backupManager,
             backupFileStore = backupFileStore,
-            onSettingsSaved = onSettingsSaved
+            onSettingsSaved = onSettingsSaved,
+            connectionTester = connectionTester
         )
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -151,7 +156,10 @@ fun SettingsRoute(
         onShowNsfwChange = viewModel::onShowNsfwChange,
         onHapticsEnabledChange = viewModel::onHapticsEnabledChange,
         onDefaultAddStatusChange = viewModel::onDefaultAddStatusChange,
+        onThemeModeChange = viewModel::onThemeModeChange,
+        onDynamicColorChange = viewModel::onDynamicColorChange,
         onSaveSettings = viewModel::saveSettings,
+        onTestConnection = viewModel::testConnection,
         onClearByokCredentials = viewModel::clearByokCredentials,
         onExportBackup = { createBackupLauncher.launch(defaultBackupFileName()) },
         onImportBackup = { openBackupLauncher.launch(arrayOf("*/*")) },
@@ -181,7 +189,10 @@ fun SettingsScreen(
     onShowNsfwChange: (Boolean) -> Unit,
     onHapticsEnabledChange: (Boolean) -> Unit,
     onDefaultAddStatusChange: (GameStatus?) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
+    onDynamicColorChange: (Boolean) -> Unit = {},
     onSaveSettings: () -> Unit,
+    onTestConnection: () -> Unit = {},
     onClearByokCredentials: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -199,6 +210,7 @@ fun SettingsScreen(
     val haptics = LocalAppHaptics.current
     var showClientSecret by rememberSaveable { mutableStateOf(false) }
     var showDefaultAddDialog by rememberSaveable { mutableStateOf(false) }
+    var showThemeDialog by rememberSaveable { mutableStateOf(false) }
     val messageText = messageEvent?.second?.asString()
 
     LaunchedEffect(messageEvent?.first) {
@@ -230,6 +242,18 @@ fun SettingsScreen(
                 showDefaultAddDialog = false
             },
             onDismiss = { showDefaultAddDialog = false }
+        )
+    }
+
+    if (showThemeDialog) {
+        ThemeModeDialog(
+            selected = state.themeMode,
+            onSelect = { mode ->
+                haptics.confirm()
+                onThemeModeChange(mode)
+                showThemeDialog = false
+            },
+            onDismiss = { showThemeDialog = false }
         )
     }
 
@@ -292,6 +316,7 @@ fun SettingsScreen(
                             onByokClientIdChange = onByokClientIdChange,
                             onByokClientSecretChange = onByokClientSecretChange,
                             onSaveSettings = onSaveSettings,
+                            onTestConnection = onTestConnection,
                             onClearByokCredentials = onClearByokCredentials
                         )
                     }
@@ -300,6 +325,20 @@ fun SettingsScreen(
                             showNsfw = state.showNsfw,
                             enabled = state.canEdit,
                             onShowNsfwChange = onShowNsfwChange
+                        )
+                    }
+                    item(key = "appearance_preferences") {
+                        AppearanceCard(
+                            state = state,
+                            enabled = state.canEdit,
+                            onOpenThemeDialog = {
+                                haptics.click()
+                                showThemeDialog = true
+                            },
+                            onDynamicColorChange = { enabled ->
+                                haptics.toggle(enabled)
+                                onDynamicColorChange(enabled)
+                            }
                         )
                     }
                     item(key = "general_preferences") {
@@ -345,6 +384,7 @@ private fun MetadataProviderCard(
     onByokClientIdChange: (String) -> Unit,
     onByokClientSecretChange: (String) -> Unit,
     onSaveSettings: () -> Unit,
+    onTestConnection: () -> Unit,
     onClearByokCredentials: () -> Unit
 ) {
     val haptics = LocalAppHaptics.current
@@ -497,6 +537,36 @@ private fun MetadataProviderCard(
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
+            if (state.providerMode == MetadataProviderMode.CUSTOM_PROXY ||
+                state.providerMode == MetadataProviderMode.BYOK_IGDB
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        haptics.click()
+                        onTestConnection()
+                    },
+                    enabled = state.canEdit,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (state.isTestingConnection) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = stringResource(
+                            if (state.isTestingConnection) {
+                                R.string.settings_testing_connection
+                            } else {
+                                R.string.settings_test_connection
+                            }
+                        )
+                    )
+                }
+            }
             Button(
                 onClick = {
                     haptics.confirm()
@@ -723,6 +793,140 @@ private fun GeneralPreferencesCard(
             }
         }
     }
+}
+
+@Composable
+private fun AppearanceCard(
+    state: SettingsUiState,
+    enabled: Boolean,
+    onOpenThemeDialog: () -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.settings_appearance_section),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        enabled = enabled,
+                        role = Role.Button,
+                        onClick = onOpenThemeDialog
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_theme_title),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_theme_description),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = state.themeMode.localizedLabel(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .toggleable(
+                            value = state.dynamicColorEnabled,
+                            enabled = enabled,
+                            role = Role.Switch,
+                            onValueChange = onDynamicColorChange
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.settings_dynamic_color_title),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_dynamic_color_description),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Switch(
+                        checked = state.dynamicColorEnabled,
+                        onCheckedChange = null,
+                        enabled = enabled
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeModeDialog(
+    selected: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_theme_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ThemeMode.entries.forEach { mode ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .selectable(
+                                selected = selected == mode,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(mode) }
+                            )
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected == mode,
+                            onClick = null
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = mode.localizedLabel(),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.settings_theme_cancel))
+            }
+        }
+    )
 }
 
 @Composable

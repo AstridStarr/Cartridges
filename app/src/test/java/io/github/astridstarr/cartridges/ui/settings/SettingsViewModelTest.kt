@@ -14,8 +14,11 @@ import io.github.astridstarr.cartridges.data.local.GameDao
 import io.github.astridstarr.cartridges.data.local.GameEntity
 import io.github.astridstarr.cartridges.data.preferences.AppPreferences
 import io.github.astridstarr.cartridges.data.preferences.AppSettings
+import io.github.astridstarr.cartridges.data.remote.DirectIgdbException
 import io.github.astridstarr.cartridges.data.remote.MetadataOrchestrator
+import io.github.astridstarr.cartridges.data.remote.ProxyIgdbException
 import io.github.astridstarr.cartridges.data.repository.LibraryRepository
+import io.github.astridstarr.cartridges.di.ConnectionTester
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.GameVideo
@@ -23,6 +26,7 @@ import io.github.astridstarr.cartridges.domain.model.IgdbTimeToBeat
 import io.github.astridstarr.cartridges.domain.model.ProtonDbTier
 import io.github.astridstarr.cartridges.domain.model.RelatedGameRef
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.ThemeMode
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,6 +75,7 @@ class SettingsViewModelTest {
             clock = { 2_000L }
         )
         val fileStore = FakeBackupFileStore()
+        val connectionTester = FakeConnectionTester()
 
         var savedCallbackCount = 0
 
@@ -78,8 +83,26 @@ class SettingsViewModelTest {
             preferences = preferences,
             backupManager = backupManager,
             backupFileStore = fileStore,
-            onSettingsSaved = { savedCallbackCount++ }
+            onSettingsSaved = { savedCallbackCount++ },
+            connectionTester = connectionTester
         )
+    }
+
+    private class FakeConnectionTester : ConnectionTester {
+        var customProxyResult: Result<Unit> = Result.success(Unit)
+        var directIgdbResult: Result<Unit> = Result.success(Unit)
+        var lastCustomProxyUrl: String? = null
+        var lastDirectIgdbCredentials: Pair<String, String>? = null
+
+        override suspend fun testCustomProxy(baseUrl: String) {
+            lastCustomProxyUrl = baseUrl
+            customProxyResult.getOrThrow()
+        }
+
+        override suspend fun testDirectIgdb(clientId: String, clientSecret: String) {
+            lastDirectIgdbCredentials = clientId to clientSecret
+            directIgdbResult.getOrThrow()
+        }
     }
 
     private fun game(
@@ -645,6 +668,217 @@ class SettingsViewModelTest {
             assertNull(viewModel.uiState.value.defaultAddStatus)
             assertNull(setup.preferences.getSettings().defaultAddStatus)
             assertEquals(0, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun themeModeChangePersistsImmediatelyWithoutCacheInvalidation() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+            assertEquals(ThemeMode.SYSTEM, viewModel.uiState.value.themeMode)
+
+            viewModel.onThemeModeChange(ThemeMode.DARK)
+            advanceUntilIdle()
+
+            assertEquals(ThemeMode.DARK, viewModel.uiState.value.themeMode)
+            assertEquals(ThemeMode.DARK, setup.preferences.getSettings().themeMode)
+            assertEquals(0, setup.savedCallbackCount)
+
+            viewModel.onThemeModeChange(ThemeMode.LIGHT)
+            advanceUntilIdle()
+
+            assertEquals(ThemeMode.LIGHT, viewModel.uiState.value.themeMode)
+            assertEquals(ThemeMode.LIGHT, setup.preferences.getSettings().themeMode)
+            assertEquals(0, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun dynamicColorChangePersistsImmediatelyWithoutCacheInvalidation() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.dynamicColorEnabled)
+
+            viewModel.onDynamicColorChange(false)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.dynamicColorEnabled)
+            assertFalse(setup.preferences.getSettings().dynamicColorEnabled)
+            assertEquals(0, setup.savedCallbackCount)
+
+            viewModel.onDynamicColorChange(true)
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.dynamicColorEnabled)
+            assertTrue(setup.preferences.getSettings().dynamicColorEnabled)
+            assertEquals(0, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun loadsPersistedThemePreferencesOnInit() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.preferences.setThemeMode(ThemeMode.LIGHT)
+            setup.preferences.setDynamicColorEnabled(false)
+
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            assertEquals(ThemeMode.LIGHT, viewModel.uiState.value.themeMode)
+            assertFalse(viewModel.uiState.value.dynamicColorEnabled)
+        }
+
+    @Test
+    fun testCustomProxyValidatesInputBeforeTesting() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.testConnection()
+            advanceUntilIdle()
+            assertEquals(
+                SettingsViewModel.CUSTOM_PROXY_REQUIRED_MESSAGE,
+                viewModel.uiState.value.customProxyUrlError
+            )
+            assertNull(setup.connectionTester.lastCustomProxyUrl)
+            assertNull(viewModel.message.value)
+
+            viewModel.onCustomProxyUrlChange("http://example.com")
+            viewModel.testConnection()
+            advanceUntilIdle()
+            assertEquals(
+                SettingsViewModel.INVALID_CUSTOM_PROXY_MESSAGE,
+                viewModel.uiState.value.customProxyUrlError
+            )
+            assertNull(setup.connectionTester.lastCustomProxyUrl)
+            assertNull(viewModel.message.value)
+        }
+
+    @Test
+    fun testCustomProxySucceedsAndReportsSnackbar() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.onCustomProxyUrlChange("  https://my-proxy.workers.dev/  ")
+            viewModel.testConnection()
+            assertTrue(viewModel.uiState.value.isTestingConnection)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isTestingConnection)
+            assertNull(viewModel.uiState.value.customProxyUrlError)
+            assertEquals(
+                "https://my-proxy.workers.dev",
+                setup.connectionTester.lastCustomProxyUrl
+            )
+            assertEquals(
+                UiText.StringResource(R.string.settings_test_connection_success),
+                viewModel.message.value
+            )
+            assertEquals(0, setup.savedCallbackCount)
+        }
+
+    @Test
+    fun testCustomProxyFailureMapsNetworkError() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.connectionTester.customProxyResult =
+                Result.failure(ProxyIgdbException(null, "network down", IOException("offline")))
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.CUSTOM_PROXY)
+            viewModel.onCustomProxyUrlChange("https://my-proxy.workers.dev")
+            viewModel.testConnection()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isTestingConnection)
+            assertEquals(
+                UiText.StringResource(R.string.settings_test_connection_failed),
+                viewModel.message.value
+            )
+        }
+
+    @Test
+    fun testDirectIgdbValidatesCredentialsBeforeTesting() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.BYOK_IGDB)
+            viewModel.testConnection()
+            advanceUntilIdle()
+            assertEquals(
+                SettingsViewModel.BYOK_REQUIRED_MESSAGE,
+                viewModel.uiState.value.byokCredentialsError
+            )
+            assertNull(setup.connectionTester.lastDirectIgdbCredentials)
+            assertNull(viewModel.message.value)
+
+            viewModel.onByokClientIdChange("client-id")
+            viewModel.onByokClientSecretChange("   ")
+            viewModel.testConnection()
+            advanceUntilIdle()
+            assertEquals(
+                SettingsViewModel.INCOMPLETE_BYOK_MESSAGE,
+                viewModel.uiState.value.byokCredentialsError
+            )
+            assertNull(setup.connectionTester.lastDirectIgdbCredentials)
+        }
+
+    @Test
+    fun testDirectIgdbSucceedsWithTrimmedCredentials() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.BYOK_IGDB)
+            viewModel.onByokClientIdChange("  client-id  ")
+            viewModel.onByokClientSecretChange("  client-secret  ")
+            viewModel.testConnection()
+            assertTrue(viewModel.uiState.value.isTestingConnection)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isTestingConnection)
+            assertNull(viewModel.uiState.value.byokCredentialsError)
+            assertEquals(
+                "client-id" to "client-secret",
+                setup.connectionTester.lastDirectIgdbCredentials
+            )
+            assertEquals(
+                UiText.StringResource(R.string.settings_test_connection_success),
+                viewModel.message.value
+            )
+        }
+
+    @Test
+    fun testDirectIgdbAuthFailureMapsToIgdbAuthMessage() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val setup = TestSetup()
+            setup.connectionTester.directIgdbResult =
+                Result.failure(DirectIgdbException(401, "invalid client"))
+            val viewModel = setup.viewModel()
+            advanceUntilIdle()
+
+            viewModel.onProviderModeChange(MetadataProviderMode.BYOK_IGDB)
+            viewModel.onByokClientIdChange("client-id")
+            viewModel.onByokClientSecretChange("bad-secret")
+            viewModel.testConnection()
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isTestingConnection)
+            assertEquals(
+                UiText.StringResource(R.string.error_igdb_auth),
+                viewModel.message.value
+            )
         }
 
     @Test

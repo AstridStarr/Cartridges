@@ -558,6 +558,59 @@ class ProxyIgdbClientTest {
         }
     }
 
+    @Test
+    fun checkHealthSucceedsOnSuccessfulResponse() = runBlocking {
+        val interceptor = RecordingInterceptor { 200 to """{"ok":true}""" }
+        val client = clientWith(interceptor)
+
+        client.checkHealth()
+
+        val request = interceptor.requests.single()
+        assertEquals("GET", request.method)
+        assertEquals("/health", request.url.encodedPath)
+        assertEquals("application/json", request.header("Accept"))
+    }
+
+    @Test
+    fun checkHealthThrowsProxyExceptionOnServerErrorAndNotFound() {
+        listOf(500, 404).forEach { code ->
+            val interceptor = RecordingInterceptor { code to """{"error":"failed"}""" }
+            val client = clientWith(interceptor)
+
+            val exception = assertThrows(ProxyIgdbException::class.java) {
+                runBlocking { client.checkHealth() }
+            }
+            assertEquals(code, exception.statusCode)
+            assertTrue(exception.message.orEmpty().contains(code.toString()))
+        }
+    }
+
+    @Test
+    fun checkHealthThrowsProxyExceptionOnNetworkFailure() {
+        val interceptor = RecordingInterceptor { throw IOException("connection reset") }
+        val client = clientWith(interceptor)
+
+        val exception = assertThrows(ProxyIgdbException::class.java) {
+            runBlocking { client.checkHealth() }
+        }
+        assertNull(exception.statusCode)
+        assertTrue(exception.cause is IOException)
+    }
+
+    @Test
+    fun checkHealthRejectsInvalidBaseUrl() {
+        val client = ProxyIgdbClient(
+            baseUrl = "http://example.com",
+            httpClient = OkHttpClient.Builder().build()
+        )
+
+        val exception = assertThrows(ProxyIgdbException::class.java) {
+            runBlocking { client.checkHealth() }
+        }
+        assertNull(exception.statusCode)
+        assertTrue(exception.message.orEmpty().contains("Invalid proxy base URL"))
+    }
+
     private fun clientWith(interceptor: RecordingInterceptor): ProxyIgdbClient =
         ProxyIgdbClient(
             baseUrl = "https://cartridges-igdb-proxy.cartridges.workers.dev/",

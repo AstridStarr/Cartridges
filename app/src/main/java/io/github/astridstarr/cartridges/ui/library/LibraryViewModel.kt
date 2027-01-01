@@ -30,6 +30,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
+ * Aggregate statistics for the complete saved library, independent of the
+ * active search query or status filter.
+ */
+data class LibraryStats(
+    val totalGames: Int = 0,
+    val playingCount: Int = 0,
+    val completedCount: Int = 0,
+    val backlogCount: Int = 0,
+    val totalHours: Double = 0.0,
+    val averageRating: Float? = null
+)
+
+/**
  * UI state for the main library screen.
  *
  * [pinnedGames] are the matching pinned favorites surfaced in their own
@@ -45,7 +58,8 @@ data class LibraryUiState(
     val games: List<Game> = emptyList(),
     val query: String = "",
     val statusFilter: GameStatus? = null,
-    val sort: LibrarySort = LibrarySort.DATE_ADDED
+    val sort: LibrarySort = LibrarySort.DATE_ADDED,
+    val stats: LibraryStats = LibraryStats()
 ) {
     val visibleCount: Int
         get() = pinnedGames.size + games.size
@@ -137,6 +151,15 @@ class LibraryViewModel(
                 .filterByStatus(status)
                 .sortedForLibrary(sort)
             val (pinned, unpinned) = matching.partition { it.isPinned }
+            val ratings = allGames.mapNotNull { it.userRating }
+            val stats = LibraryStats(
+                totalGames = allGames.size,
+                playingCount = allGames.count { it.userStatus == GameStatus.PLAYING },
+                completedCount = allGames.count { it.userStatus == GameStatus.COMPLETED },
+                backlogCount = allGames.count { it.userStatus == GameStatus.BACKLOG },
+                totalHours = allGames.mapNotNull { it.userCompletionHours }.sum(),
+                averageRating = ratings.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+            )
             return LibraryUiState(
                 isLoading = false,
                 totalCount = allGames.size,
@@ -144,7 +167,8 @@ class LibraryViewModel(
                 games = unpinned,
                 query = query,
                 statusFilter = status,
-                sort = sort
+                sort = sort,
+                stats = stats
             )
         }
     }

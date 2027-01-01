@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.astridstarr.cartridges.data.remote.TwitchAccessToken
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.MetadataProviderMode
+import io.github.astridstarr.cartridges.domain.model.ThemeMode
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -287,5 +288,46 @@ class AppPreferencesTest {
             }
             assertNull(preferences.getSettings().defaultAddStatus)
         }
+    }
+
+    @Test
+    fun themeModeDefaultsToSystemAndRoundTrips() = runBlocking {
+        assertEquals(ThemeMode.SYSTEM, preferences.getSettings().themeMode)
+        assertEquals(ThemeMode.SYSTEM, preferences.themeMode.first())
+
+        ThemeMode.entries.forEach { mode ->
+            preferences.setThemeMode(mode)
+            assertEquals(mode, preferences.getSettings().themeMode)
+            assertEquals(mode, preferences.themeMode.first())
+        }
+    }
+
+    @Test
+    fun themeModeParsesCaseInsensitivelyAndFallsBackToSystem() = runBlocking {
+        dataStore.edit { prefs ->
+            prefs[stringPreferencesKey("theme_mode")] = "dark"
+        }
+        assertEquals(ThemeMode.DARK, preferences.getSettings().themeMode)
+
+        listOf("", "   ", "NOT_A_THEME").forEach { raw ->
+            dataStore.edit { prefs ->
+                prefs[stringPreferencesKey("theme_mode")] = raw
+            }
+            assertEquals(ThemeMode.SYSTEM, preferences.getSettings().themeMode)
+        }
+    }
+
+    @Test
+    fun dynamicColorEnabledDefaultsOnAndRoundTrips() = runBlocking {
+        assertTrue(preferences.getSettings().dynamicColorEnabled)
+        assertTrue(preferences.dynamicColorEnabled.first())
+
+        preferences.setDynamicColorEnabled(false)
+        assertFalse(preferences.getSettings().dynamicColorEnabled)
+        assertFalse(preferences.dynamicColorEnabled.first())
+
+        preferences.setDynamicColorEnabled(true)
+        assertTrue(preferences.getSettings().dynamicColorEnabled)
+        assertTrue(preferences.dynamicColorEnabled.first())
     }
 }

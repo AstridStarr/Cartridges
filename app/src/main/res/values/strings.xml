@@ -219,6 +219,29 @@
     <string name="settings_custom_proxy_url_label">Proxy URL</string>
     <string name="settings_custom_proxy_url_placeholder" translatable="false">https://my-igdb-proxy.workers.dev</string>
     <string name="settings_custom_proxy_helper">HTTPS address of your self-hosted proxy.</string>
+    <string name="settings_test_connection">Test connection</string>
+    <string name="settings_testing_connection">Testing…</string>
+    <string name="settings_test_connection_success">Connection succeeded.</string>
+    <string name="settings_test_connection_failed">Couldn\'t connect. Check your settings and try again.</string>
+
+    <!-- Appearance -->
+    <string name="settings_appearance_section">Appearance</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_description">Choose how the app looks.</string>
+    <string name="settings_theme_dialog_title">Theme</string>
+    <string name="settings_theme_cancel">Cancel</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_dynamic_color_title">Dynamic color</string>
+    <string name="settings_dynamic_color_description">Use colors from your wallpaper (Android 12+).</string>
+
+    <!-- Library stats -->
+    <string name="library_stats_total">Total</string>
+    <string name="library_stats_playing">Playing</string>
+    <string name="library_stats_completed">Completed</string>
+    <string name="library_stats_hours">%1$s h logged</string>
+    <string name="library_stats_average_rating">★ %1$s avg</string>
 
     <!-- ProtonDB tiers -->
     <string name="protondb_platinum">Platinum</string>

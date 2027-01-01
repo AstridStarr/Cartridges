@@ -5,6 +5,7 @@ package io.github.astridstarr.cartridges.ui.library
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import io.github.astridstarr.cartridges.ui.theme.pressScale
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +96,8 @@ import io.github.astridstarr.cartridges.data.repository.LibraryRepository
 import io.github.astridstarr.cartridges.domain.model.Game
 import io.github.astridstarr.cartridges.domain.model.GameStatus
 import io.github.astridstarr.cartridges.domain.model.LibrarySort
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun LibraryRoute(
@@ -236,6 +240,7 @@ fun LibraryScreen(
                         listState = listState,
                         onTogglePin = onTogglePin,
                         onOpenGame = onOpenGame,
+                        onStatusFilterChange = onStatusFilterChange,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -372,6 +377,7 @@ private fun LibraryContent(
     listState: LazyListState,
     onTogglePin: (String) -> Unit,
     onOpenGame: (String) -> Unit,
+    onStatusFilterChange: (GameStatus?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -380,6 +386,14 @@ private fun LibraryContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (!state.hasActiveFilters && state.totalCount > 0) {
+            item(key = "library_stats") {
+                LibraryStatsCard(
+                    stats = state.stats,
+                    onStatusFilterChange = onStatusFilterChange
+                )
+            }
+        }
         if (state.pinnedGames.isNotEmpty()) {
             item(key = "pinned_header") {
                 SectionHeader(
@@ -427,6 +441,116 @@ private fun LibraryContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LibraryStatsCard(
+    stats: LibraryStats,
+    onStatusFilterChange: (GameStatus?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = LocalAppHaptics.current
+    OutlinedCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile(
+                    value = stats.totalGames.toString(),
+                    label = stringResource(R.string.library_stats_total),
+                    modifier = Modifier.weight(1f)
+                )
+                StatTile(
+                    value = stats.playingCount.toString(),
+                    label = stringResource(R.string.library_stats_playing),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) {
+                            haptics.click()
+                            onStatusFilterChange(GameStatus.PLAYING)
+                        }
+                )
+                StatTile(
+                    value = stats.completedCount.toString(),
+                    label = stringResource(R.string.library_stats_completed),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) {
+                            haptics.click()
+                            onStatusFilterChange(GameStatus.COMPLETED)
+                        }
+                )
+            }
+            val footerParts = buildList {
+                if (stats.totalHours > 0.0) {
+                    add(
+                        stringResource(
+                            R.string.library_stats_hours,
+                            formatStatHours(stats.totalHours)
+                        )
+                    )
+                }
+                stats.averageRating?.let { rating ->
+                    add(
+                        stringResource(
+                            R.string.library_stats_average_rating,
+                            formatRatingDisplay(rating)
+                        )
+                    )
+                }
+            }
+            if (footerParts.isNotEmpty()) {
+                Text(
+                    text = footerParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatStatHours(hours: Double): String {
+    val rounded = (hours * 10.0).roundToInt() / 10.0
+    return if (rounded == rounded.toInt().toDouble()) {
+        rounded.toInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", rounded)
     }
 }
 
