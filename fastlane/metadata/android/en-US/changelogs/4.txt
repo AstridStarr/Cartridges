@@ -1,0 +1,6 @@
+Cartridges 1.1
+- Appearance settings: choose System, Light, or Dark theme and toggle dynamic color on Android 12+
+- Test connection button in Settings for custom proxies and direct IGDB keys
+- Pinch-to-zoom, pan, and double-tap zoom in the fullscreen screenshot viewer
+- Library stats card with quick filters for Playing and Completed
+- Faster draw-phase loading shimmers, lifecycle-aware updates, undoable library removal, and clearer error messages
